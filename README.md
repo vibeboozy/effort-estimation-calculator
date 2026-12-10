@@ -2,6 +2,37 @@
 
 Проект веб-приложения для команды, которая готовит оценку работ и коммерческое предложение. Пользователь вводит дни по задачам и грейдам, подбирает команду и сравнивает цену при двух маржах. Результат можно раскрыть до исходной позиции и правила расчёта.
 
+## Полный запуск приложения
+
+Для локального запуска нужны Python 3.11+, PostgreSQL 14+, Node.js и pnpm. Интерфейс проверен с Node.js 24 и pnpm 11. Команды ниже выполняются в PowerShell из корня репозитория.
+
+1. Запустите PostgreSQL и создайте пустую базу `effort_estimation` в pgAdmin или командой `createdb` из поставки PostgreSQL. В примере сервер работает на порту 5432, а роль `postgres` создаёт базу и владеет ей.
+
+   ```powershell
+   createdb -h 127.0.0.1 -p 5432 -U postgres effort_estimation
+   ```
+
+2. Установите зависимости бэкенда и примените миграции. Замените `YOUR_PASSWORD` паролем роли. Если в пароле есть специальные символы, используйте их URL-кодирование. Для существующей базы пропустите создание и укажите её параметры подключения в `DATABASE_URL`.
+
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   $env:DATABASE_URL = 'postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/effort_estimation'
+   .\.venv\Scripts\python.exe -m alembic upgrade head
+   ```
+
+3. Соберите фронтенд и запустите приложение в том же терминале. FastAPI отдаёт API и собранный интерфейс из `ui/dist` на одном порту.
+
+   ```powershell
+   pnpm --dir ui install --frozen-lockfile
+   pnpm --dir ui build
+   .\.venv\Scripts\python.exe -m uvicorn estimation.api:app --host 127.0.0.1 --port 8000
+   ```
+
+4. Откройте [список проектов](http://127.0.0.1:8000/) и попробуйте создать проект. Документация API доступна в [OpenAPI](http://127.0.0.1:8000/docs).
+
+Для повторного запуска в новом терминале снова задайте `DATABASE_URL` и выполните команду `uvicorn` из шага 3. Для разработки фронтенда оставьте бэкенд на порту 8000 и выполните `pnpm --dir ui dev` во втором терминале. Откройте локальный адрес из вывода Vite. Запросы к `/api` будут перенаправлены на FastAPI.
+
 ## Как вести каждую сессию разработки
 
 1. Выбери этап по задаче пользователя в [плане разработки](dev_plan.xml). По `dependsOn` и [итогам предыдущих этапов](HANDOFF.md) проверь готовность зависимостей. По `modules` найди границы изменения в [графе связей](semantic_graph.xml). Посмотри текущую реализацию, тесты и незавершённые изменения в этих модулях.
@@ -41,17 +72,7 @@ python -m unittest discover -s tests -v
 
 ## Запуск и проверка этапа projects
 
-Укажите URL базы PostgreSQL 14+ в `DATABASE_URL` и примените миграции. Сборка интерфейса проверена с Node.js 24 и pnpm 11.
-
-```powershell
-python -m pip install -r requirements.txt
-python -m alembic upgrade head
-pnpm --dir ui install --frozen-lockfile
-pnpm --dir ui build
-python -m uvicorn estimation.api:app --host 127.0.0.1 --port 8000
-```
-
-Список проектов доступен на [localhost:8000](http://127.0.0.1:8000/), контракты API — в [OpenAPI](http://127.0.0.1:8000/docs). Для разработки запустите `pnpm --dir ui dev` рядом с API на порту 8000. Vite перенаправит запросы `/api` на FastAPI.
+Используйте [инструкцию полного запуска](#полный-запуск-приложения).
 
 - `GET /api/v1/projects?q=название&archived=false` ищет проекты в списке. `POST /api/v1/projects` с полем `name` создаёт проект и первую поставку.
 - `GET /api/v1/projects/{id}` возвращает ревизию, настройки и поставки. `PATCH` на том же URL принимает `name` и/или `archived`.
