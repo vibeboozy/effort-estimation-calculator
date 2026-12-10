@@ -111,6 +111,48 @@ export interface Estimate {
   projectTotals: Totals;
   scheduleTotals: Totals;
   includeExtrasInSchedule: boolean;
+  schedule: Schedule;
+  forecast: Forecast;
+}
+
+export interface Finish {
+  startDate: string;
+  finishDate: string | null;
+  workingDays: number | null;
+  calendarDays: number | null;
+  reason: 'missing_resource' | 'calendar_exhausted' | null;
+}
+
+export interface Schedule {
+  plan: { startDate: string; includeExtrasInSchedule: boolean };
+  directions: {
+    workTypeId: string; fte: string; utilization: string; workDays: string; durationInputDays: string;
+    share: string | null; capacity: string; duration: string | null; activeSlots: number;
+  }[];
+  duration: string | null;
+  limitingWorkTypes: string[];
+  missingResources: string[];
+  totalFte: string;
+  occupiedFte: string;
+  workingWeekdays: number[];
+  calendarExceptions: CalendarException[];
+  capacityDaysPerMonth: number;
+  fromCalculationDate: Finish;
+  fromPlanStart: Finish;
+  rules: Record<string, RuleReference>;
+}
+
+export interface Forecast {
+  directions: {
+    workTypeId: string; fte: string; utilization: string; parallelShare: string; workDays: string;
+    availableHoursPerDay: string; days: string | null; nonParallelDays: string | null;
+  }[];
+  averageParallelShare: string;
+  missingResources: string[];
+  hoursPerDay: number;
+  daysPerMonth: number;
+  scenarios: Record<'sequential' | 'mixed' | 'parallel', { days: string; months: string } | null>;
+  rules: Record<string, RuleReference>;
 }
 
 interface ErrorResponse {

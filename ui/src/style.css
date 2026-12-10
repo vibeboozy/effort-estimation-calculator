@@ -87,6 +87,12 @@ details[open] summary { margin-bottom: 1rem; }
 .form-actions { justify-content: flex-start; margin-top: 1rem; }
 .estimate-filters, .task-controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
 .estimate-filters > label { max-width: 20rem; }
+.planning-controls { margin-bottom: 1rem; }
+.planning-table { min-width: 53rem; }
+.planning-table input { width: 7rem; }
+.limiting-direction { background: #e7f2ef; }
+.duration-track { margin-top: .35rem; height: .3rem; background: var(--line); border-radius: 1rem; }
+.duration-track > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 .estimate-totals { display: flex; flex-wrap: wrap; gap: .85rem 1.8rem; padding: 1rem 0; }
 .estimate-totals > div { display: grid; align-content: start; gap: .25rem; }
 .estimate-totals strong { font-size: 1.2rem; }

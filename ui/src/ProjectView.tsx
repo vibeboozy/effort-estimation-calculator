@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, projectUrl, type Delivery, type Project } from './api';
 import { EstimateEditor } from './EstimateEditor';
 import { SettingsEditor } from './SettingsEditor';
+import { PlanningView } from './PlanningView';
 
 export type Save = (path: string, method: 'PATCH' | 'POST' | 'DELETE', body: object, copy?: boolean) => Promise<boolean>;
+export type ProjectPage = 'estimate' | 'settings' | 'schedule' | 'forecast';
 
 function NameForm({ label, saved, action, disabled, save, suggestions }: {
   label: string; saved?: string; action: string; disabled: boolean;
@@ -48,7 +50,7 @@ function DeliveryRow({ version, disabled, save }: { version: Delivery; disabled:
   </li>;
 }
 
-export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'settings' }) {
+export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
   const [project, setProject] = useState<Project>();
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -137,8 +139,9 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
       </div>
     </header>
     <nav className="tabs" aria-label="Разделы проекта">
-      <a aria-current={page === 'estimate' ? 'page' : undefined} href={projectUrl(id) + suffix}>Оценка</a>
-      <a aria-current={page === 'settings' ? 'page' : undefined} href={projectUrl(id, 'settings') + suffix}>Параметры оценки</a>
+      {([['estimate', 'Оценка'], ['settings', 'Параметры оценки'],
+        ['schedule', 'Команда и сроки'], ['forecast', 'Прогноз']] as const).map(([key, label]) =>
+        <a key={key} aria-current={page === key ? 'page' : undefined} href={projectUrl(id, key) + suffix}>{label}</a>)}
     </nav>
     <div className="feedback" ref={feedback} tabIndex={-1}>
       {conflict !== undefined && <div className="conflict">
@@ -149,7 +152,7 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
       <p className="save-status" role="status">{status}</p>
     </div>
     {page === 'estimate' ? <EstimateEditor project={project} disabled={disabled} save={save}
-      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} /> : <div className="stack">
+      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} /> : page === 'settings' ? <div className="stack">
       <section className="panel">
         <h2>Проект</h2>
         <NameForm label="Название проекта" saved={project.name} action="Переименовать проект" disabled={disabled}
@@ -167,6 +170,7 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
           save={(name) => save('/versions', 'POST', { name })} />
       </section>
       <SettingsEditor project={project} disabled={disabled} save={(body) => save('/settings', 'PATCH', body)} />
-    </div>}
+    </div> : <PlanningView page={page} project={project} disabled={disabled} save={save}
+      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} />}
   </>;
 }

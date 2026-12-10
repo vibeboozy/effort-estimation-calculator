@@ -162,3 +162,111 @@ class EstimateTests(PostgreSQLTestCase):
         self.assertEqual(changed["totals"]["days"], "1.234567890123456789")
         self.change("DELETE", task)
         self.request("GET", self.path + task, 404)
+
+    def test_schedule_capacity_calendar_dates_and_blocked_resource(self):
+        self.coefficients()
+        start = "2026-12-11"
+        empty = self.estimate(date=start)["schedule"]
+        self.assertEqual(Decimal(empty["duration"]), 0)
+        self.assertEqual(empty["fromCalculationDate"]["finishDate"], start)
+        self.assertIsNone(empty["directions"][0]["share"])
+        self.add("Backend", {"backend_slot_2": "8"})
+        self.change("PATCH", "/teams/project", startDate=start, members={"backend": {"fte": "0.5", "utilization": "0.8"}})
+        result = self.estimate()["schedule"]
+        backend = next(row for row in result["directions"] if row["workTypeId"] == "backend")
+        self.assertEqual((Decimal(backend["capacity"]), Decimal(result["duration"])), (8, 20))
+        self.assertEqual(result["limitingWorkTypes"], ["backend"])
+        self.assertEqual(result["rules"]["finish"]["jsonPointer"], "/rules/finish")
+        self.assertEqual(result["fromPlanStart"], {
+            "startDate": start, "finishDate": "2027-01-08", "workingDays": 20, "calendarDays": 28, "reason": None,
+        })
+        self.assertEqual(result["fromCalculationDate"]["finishDate"], "2027-01-07")
+
+        holiday = {"day": "2026-12-14", "isWorking": False}
+        saturday = {"day": "2026-12-12", "isWorking": True}
+        self.change("PATCH", "/settings", calendarExceptions=[holiday])
+        self.assertEqual(self.estimate()["schedule"]["fromPlanStart"]["finishDate"], "2027-01-11")
+        self.change("PATCH", "/settings", calendarExceptions=[holiday, saturday])
+        self.assertEqual(self.estimate()["schedule"]["fromPlanStart"]["finishDate"], "2027-01-08")
+        self.change("PATCH", "/settings", workingWeekdays=[], calendarExceptions=[saturday])
+        self.assertEqual(self.estimate()["schedule"]["fromPlanStart"]["reason"], "calendar_exhausted")
+
+        self.change("PATCH", "/teams/project", members={"backend": {"fte": "0"}})
+        blocked = self.estimate()
+        self.assertIsNone(blocked["schedule"]["duration"])
+        self.assertEqual(blocked["schedule"]["fromPlanStart"]["reason"], "missing_resource")
+        self.assertEqual(blocked["schedule"]["missingResources"], ["backend"])
+        self.assertEqual(Decimal(blocked["totals"]["days"]), 8)
+
+    def test_schedule_rounds_each_direction_before_duration_and_preserves_ties(self):
+        self.coefficients()
+        self.add("Округление", {"backend_slot_2": "8.005", "frontend_slot_2": "8.01"})
+        self.change("PATCH", "/teams/project", members={
+            key: {"fte": "0.5", "utilization": "0.8"} for key in ("backend", "frontend")
+        })
+        result = self.estimate()
+        schedule = result["schedule"]
+        self.assertEqual(set(schedule["limitingWorkTypes"]), {"backend", "frontend"})
+        self.assertEqual(Decimal(schedule["duration"]), Decimal("20.025"))
+        self.assertEqual(schedule["fromPlanStart"]["workingDays"], 20)
+        self.assertEqual(Decimal(result["scheduleTotals"]["days"]), Decimal("16.015"))
+
+    def test_forecast_uses_project_fte_and_parallel_share_of_empty_directions(self):
+        self.coefficients()
+        self.add("Два направления", {"backend_slot_2": "10", "frontend_slot_2": "6"}, versionId=self.version)
+        self.change("PATCH", "/teams/project", members={
+            key: {"fte": "1", "utilization": "0"} for key in ("backend", "frontend")
+        })
+        self.change("PATCH", "/teams/version_only?versionId=" + self.version, members={"backend": {"fte": "0"}})
+        keys = load_catalog().forecast_team
+        self.change("PATCH", "/forecast", directions={key: {"utilization": "1", "parallelShare": "0.5"} for key in keys})
+        result = self.estimate(scope="version_only", versionId=self.version)
+        forecast = result["forecast"]
+        self.assertIsNone(result["schedule"]["duration"])
+        self.assertEqual(len(forecast["directions"]), 15)
+        self.assertEqual(forecast["rules"]["mixed"]["jsonPointer"], "/rules/mixed")
+        for key, days in (("sequential", 16), ("mixed", 13), ("parallel", 10)):
+            self.assertEqual(Decimal(forecast["scenarios"][key]["days"]), days)
+            self.assertEqual(round(Decimal(forecast["scenarios"][key]["months"]), 24), round(Decimal(days) / 21, 24))
+
+        empty_key = next(key for key in keys if key not in {"backend", "frontend"})
+        self.change("PATCH", "/forecast", directions={empty_key: {"parallelShare": "1"}})
+        self.assertEqual(Decimal(self.estimate()["forecast"]["scenarios"]["mixed"]["days"]), Decimal("12.8"))
+        self.change("PATCH", "/forecast", directions={"backend": {"utilization": "0"}})
+        blocked = self.estimate()["forecast"]
+        self.assertEqual(blocked["missingResources"], ["backend"])
+        self.assertTrue(all(value is None for value in blocked["scenarios"].values()))
+
+    def test_team_persistence_scope_copy_conflict_and_atomic_validation(self):
+        self.coefficients(risk=".4")
+        self.add("Общие", {"backend_slot_2": "10"})
+        self.add("Допработы", {"backend_slot_2": "5"}, group="extra")
+        self.add("Поставка", {"backend_slot_2": "3"}, versionId=self.version)
+        self.change("PATCH", "/teams/version_only", includeExtrasInSchedule=True, members={"backend": {"fte": "0.25"}})
+        self.change("PATCH", "/teams/version_with_shared", members={"backend": {"fte": "0.75"}})
+        self.change("PATCH", "/teams/project", members={"backend": {"fte": "0.5"}})
+        self.change("PATCH", "/forecast", directions={"backend": {"parallelShare": "0"}})
+        before = self.estimate(scope="version_only")
+        self.assertTrue(before["includeExtrasInSchedule"])
+        self.assertEqual(Decimal(before["scheduleTotals"]["days"]), 15)
+        self.assertEqual(Decimal(self.estimate(scope="version_only", includeExtrasInSchedule="false")["scheduleTotals"]["days"]), 10)
+        self.assertEqual(len({before["schedule"]["plan"]["id"],
+                              self.estimate(scope="version_with_shared")["schedule"]["plan"]["id"],
+                              self.estimate()["schedule"]["plan"]["id"]}), 3)
+        path = self.path + "/teams/version_only"
+        for bad in ({"backend": {"fte": "-1"}}, {"backend": {"fte": 1.5}},
+                    {"backend": {"utilization": "1.1"}}, {"backend": {"fte": "0"}, "unknown": {"fte": "1"}}):
+            self.request("PATCH", path, 422, expectedRevision=self.revision, members=bad)
+        self.request("PATCH", path, 409, expectedRevision=self.revision - 1, members={"backend": {"fte": "0"}})
+        self.request("PATCH", self.path + "/forecast", 422, expectedRevision=self.revision,
+                     directions={"backend": {"parallelShare": "1.01"}})
+        other = self.request("POST", "/api/v1/projects", 201, name="Чужой")
+        self.request("PATCH", path + "?versionId=" + other["versions"][0]["id"], 404,
+                     expectedRevision=self.revision, members={"backend": {"fte": "0"}})
+        self.assertEqual(self.estimate(scope="version_only"), before)
+
+        copy = self.request("POST", self.path + "/duplicate", 201, expectedRevision=self.revision)
+        copy_result = self.request("GET", f"/api/v1/projects/{copy['id']}/estimate?scope=version_only&date=2026-12-10", 200)
+        self.assertNotEqual(copy_result["schedule"]["plan"]["id"], before["schedule"]["plan"]["id"])
+        self.assertEqual(copy_result["schedule"]["directions"], before["schedule"]["directions"])
+        self.assertEqual(copy_result["forecast"], before["forecast"])

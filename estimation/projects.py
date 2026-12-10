@@ -1,5 +1,5 @@
 # ANCHOR: projects
-# PURPOSE: Управляет жизненным циклом проектов, поставками и проектными настройками.
+# PURPOSE: Управляет проектами, поставками, командами и проектными настройками.
 # DEPENDENCIES: catalog даёт начальные значения, storage — снимки и схему PostgreSQL.
 # CRITICAL [DB-06, SEC-04]: Проверять ревизию и выполнять запись в одной транзакции
 #   под блокировкой строки проекта.
@@ -14,13 +14,15 @@ from psycopg import Connection, sql
 from .catalog import load_catalog
 from .modes import MODEL_VERSION
 from .project_models import (
+    EditForecast,
     EditNameAndArchive,
     EditSettings,
+    EditTeam,
     ProjectDetail,
     ProjectSummary,
     WorkTypeOption,
 )
-from .snapshot import SettingsSnapshot
+from .snapshot import ForecastSnapshot, SettingsSnapshot, TeamMemberSnapshot, TeamPlanSnapshot
 from .types import Scope
 
 
@@ -169,7 +171,7 @@ def create_project(db: Connection, name: str) -> UUID:
 
 
 def insert_team_plan(db: Connection, project_id: UUID, scope: Scope, version_id: UUID | None,
-                     start_date: date) -> None:
+                     start_date: date) -> UUID:
     row = db.execute("SELECT model_version FROM projects WHERE id = %s", (project_id,)).fetchone()
     defaults = catalog_for_version(row["model_version"]).scopes[scope]
     plan_id = uuid4()
@@ -185,6 +187,82 @@ def insert_team_plan(db: Connection, project_id: UUID, scope: Scope, version_id:
             VALUES (%s, %s, %s, %s, %s)
         """, [(project_id, plan_id, key, member.fte, member.utilization)
               for key, member in defaults.team.items()])
+    return plan_id
+
+
+def get_team_plan(db: Connection, project_id: UUID, model_version: str,
+                  scope: Scope, version_id: UUID | None) -> TeamPlanSnapshot:
+    defaults = catalog_for_version(model_version).scopes[scope]
+    saved = db.execute("""
+        SELECT id, start_date, include_extras_in_schedule, releases, warranty_years, sla_years
+        FROM team_plans WHERE project_id = %s AND scope = %s AND version_id IS NOT DISTINCT FROM %s
+    """, (project_id, scope, version_id)).fetchone()
+    members = {}
+    if saved is not None:
+        members = {row["work_type_id"]: TeamMemberSnapshot(**row) for row in db.execute("""
+            SELECT work_type_id, fte, utilization FROM team_members WHERE project_id = %s AND plan_id = %s
+        """, (project_id, saved["id"]))}
+    else:
+        baseline = db.execute("""
+            SELECT coalesce(t.start_date, p.updated_at::date) AS start_date
+            FROM projects p LEFT JOIN team_plans t ON t.project_id = p.id AND t.scope = 'project'
+            WHERE p.id = %s
+        """, (project_id,)).fetchone()
+        saved = defaults.model_dump(exclude={"team"}) | baseline
+    return TeamPlanSnapshot(
+        **saved, scope=scope, version_id=version_id,
+        team=tuple(members.get(key) or TeamMemberSnapshot(work_type_id=key, **member.model_dump())
+                   for key, member in defaults.team.items()),
+    )
+
+
+def edit_team(db: Connection, project_id: UUID, model_version: str,
+              scope: Scope, version_id: UUID | None, changes: EditTeam) -> None:
+    plan = get_team_plan(db, project_id, model_version, scope, version_id)
+    members = {member.work_type_id: member for member in plan.team}
+    for key in changes.members or {}:
+        if key not in members:
+            raise UnknownSetting(key)
+
+    plan_id = plan.id or insert_team_plan(db, project_id, scope, version_id, plan.start_date)
+    db.execute("""
+        UPDATE team_plans SET start_date = coalesce(%s, start_date),
+            include_extras_in_schedule = coalesce(%s, include_extras_in_schedule),
+            releases = coalesce(%s, releases), warranty_years = coalesce(%s, warranty_years),
+            sla_years = coalesce(%s, sla_years)
+        WHERE project_id = %s AND id = %s
+    """, (changes.start_date, changes.include_extras_in_schedule, changes.releases, changes.warranty_years,
+          changes.sla_years, project_id, plan_id))
+    for key, change in (changes.members or {}).items():
+        member = members[key].model_copy(update=change.model_dump(exclude_unset=True))
+        db.execute("""
+            INSERT INTO team_members (project_id, plan_id, work_type_id, fte, utilization)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (plan_id, work_type_id) DO UPDATE SET fte = excluded.fte, utilization = excluded.utilization
+        """, (project_id, plan_id, key, member.fte, member.utilization))
+
+
+def get_forecast_settings(db: Connection, project_id: UUID, model_version: str) -> tuple[ForecastSnapshot, ...]:
+    saved = {row["work_type_id"]: ForecastSnapshot(**row) for row in db.execute("""
+        SELECT work_type_id, utilization, parallel_share FROM forecast_settings WHERE project_id = %s
+    """, (project_id,))}
+    return tuple(saved.get(key) or ForecastSnapshot(work_type_id=key, **member.model_dump())
+                 for key, member in catalog_for_version(model_version).forecast_team.items())
+
+
+def edit_forecast(db: Connection, project_id: UUID, model_version: str, changes: EditForecast) -> None:
+    settings = {member.work_type_id: member for member in get_forecast_settings(db, project_id, model_version)}
+    for key in changes.directions:
+        if key not in settings:
+            raise UnknownSetting(key)
+    for key, change in changes.directions.items():
+        member = settings[key].model_copy(update=change.model_dump(exclude_unset=True))
+        db.execute("""
+            INSERT INTO forecast_settings (project_id, work_type_id, utilization, parallel_share)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (project_id, work_type_id) DO UPDATE
+                SET utilization = excluded.utilization, parallel_share = excluded.parallel_share
+        """, (project_id, key, member.utilization, member.parallel_share))
 
 
 def lock_project(db: Connection, project_id: UUID, expected_revision: int) -> dict:

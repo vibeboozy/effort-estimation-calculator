@@ -164,7 +164,7 @@ export function SettingsEditor({ project, disabled, save }: {
           })}
         </div>
       </details>
-      <details className="panel">
+      <details className="panel" id="project-calendar" open={location.hash === '#project-calendar' || undefined}>
         <summary>Рабочий календарь</summary>
         <fieldset className="weekdays">
           <legend>Рабочие дни недели</legend>

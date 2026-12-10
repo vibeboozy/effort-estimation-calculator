@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self
 from uuid import UUID
@@ -108,6 +108,37 @@ class EditSettings(EditableFields):
         if len(set(days)) != len(days):
             raise ValueError("calendar exception dates must be unique")
         return self
+
+
+class DirectionEdit(SnapshotRecord):
+    @model_validator(mode="after")
+    def require_values(self) -> Self:
+        if not self.model_fields_set or any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("provide at least one value and omit unchanged fields")
+        return self
+
+
+class TeamMemberEdit(DirectionEdit):
+    fte: Annotated[NonNegative, DecimalString] | None = None
+    utilization: Annotated[Fraction, DecimalString] | None = None
+
+
+class ForecastDirectionEdit(DirectionEdit):
+    utilization: Annotated[Fraction, DecimalString] | None = None
+    parallel_share: Annotated[Fraction, DecimalString] | None = None
+
+
+class EditTeam(EditableFields):
+    start_date: date | None = None
+    include_extras_in_schedule: StrictBool | None = None
+    releases: Count | None = None
+    warranty_years: Count | None = None
+    sla_years: Count | None = None
+    members: Annotated[dict[Name, TeamMemberEdit], Field(min_length=1)] | None = None
+
+
+class EditForecast(RevisionCommand):
+    directions: Annotated[dict[Name, ForecastDirectionEdit], Field(min_length=1)]
 
 
 class RevisionConflictResponse(SnapshotRecord):

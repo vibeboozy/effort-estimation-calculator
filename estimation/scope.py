@@ -10,6 +10,8 @@ from uuid import UUID
 
 from .catalog import Catalog, RuleReference
 from .effort import CALCULATION_CONTEXT, EffortRow, EffortTotals, calculate_task, total_effort
+from .forecast import Forecast
+from .plan import Schedule
 from .reserve import calculate_reserve
 from .snapshot import ProjectSnapshot, SnapshotRecord, TaskGroup
 from .types import Scope
@@ -27,9 +29,11 @@ class Estimate(SnapshotRecord):
     project_totals: EffortTotals
     schedule_totals: EffortTotals
     include_extras_in_schedule: bool
-    schedule: None = None
+    schedule: Schedule | None = None
+    forecast: Forecast | None = None
     budget: None = None
-    diagnostics: tuple[Literal["schedule_pending", "budget_pending"], ...] = ("schedule_pending", "budget_pending")
+    diagnostics: tuple[Literal["budget_pending", "schedule_missing_resource", "schedule_calendar_exhausted",
+                               "forecast_missing_resource"], ...] = ("budget_pending",)
 
 
 def in_scope(row: EffortRow, scope: Scope, version_id: UUID | None) -> bool:

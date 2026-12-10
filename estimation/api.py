@@ -1,6 +1,6 @@
 # ANCHOR: api
 # PURPOSE: Публикует контракты FastAPI под /api/v1 и управляет транзакциями запросов.
-# DEPENDENCIES: projects, estimation/tasks.py, effort, scope.
+# DEPENDENCIES: projects, estimation/tasks.py, effort, scope, plan, forecast.
 # CRITICAL [SEC-02, SEC-04]: Проверять принадлежность дочерних сущностей проекту
 #   и возвращать HTTP 409 при устаревшей ревизии.
 
@@ -22,12 +22,16 @@ from sqlalchemy.engine import make_url
 
 from . import projects, tasks
 from .effort import CALCULATION_CONTEXT, EffortRow, calculate_task
+from .forecast import calculate_forecast
+from .plan import calculate_schedule
 from .project_models import (
     AddDelivery,
     CreateProject,
     DuplicateProject,
+    EditForecast,
     EditNameAndArchive,
     EditSettings,
+    EditTeam,
     ProjectDetail,
     ProjectSummary,
     RevisionConflictResponse,
@@ -171,19 +175,50 @@ def get_estimate(
         projects.require_version(db, project_id, version_id)
         catalog = projects.catalog_for_version(project.model_version)
         selected_version = None if scope == Scope.PROJECT else version_id
-        if include_extras is None:
-            plan = db.execute("""
-                SELECT include_extras_in_schedule FROM team_plans
-                WHERE project_id = %s AND scope = %s AND version_id IS NOT DISTINCT FROM %s
-            """, (project_id, scope, selected_version)).fetchone()
-            include_extras = plan["include_extras_in_schedule"] if plan else catalog.scopes[scope].include_extras_in_schedule
+        plan = projects.get_team_plan(db, project_id, project.model_version, scope, selected_version)
+        project_plan = plan if scope == Scope.PROJECT else projects.get_team_plan(
+            db, project_id, project.model_version, Scope.PROJECT, None,
+        )
+        forecast_settings = projects.get_forecast_settings(db, project_id, project.model_version)
         snapshot = ProjectSnapshot(
             id=project.id, name=project.name, archived=project.archived, revision=project.revision,
             model_version=project.model_version, versions=project.versions,
             settings=project.settings, tasks=tasks.read_tasks(db, project_id),
         )
-        return calculate_estimate(snapshot, catalog, scope, selected_version, calculation_date or date.today(),
-                                  include_extras)
+        effective_date = calculation_date or date.today()
+        estimate = calculate_estimate(snapshot, catalog, scope, selected_version, effective_date,
+                                      plan.include_extras_in_schedule if include_extras is None else include_extras)
+        schedule = calculate_schedule(estimate.schedule_totals, plan, snapshot.settings, catalog, effective_date)
+        forecast = calculate_forecast(estimate.project_totals, project_plan, forecast_settings, catalog)
+        diagnostics = ["budget_pending"]
+        if schedule.missing_resources:
+            diagnostics.append("schedule_missing_resource")
+        if any(result.reason == "calendar_exhausted"
+               for result in (schedule.from_calculation_date, schedule.from_plan_start)):
+            diagnostics.append("schedule_calendar_exhausted")
+        if forecast.missing_resources:
+            diagnostics.append("forecast_missing_resource")
+        return estimate.model_copy(update={"schedule": schedule, "forecast": forecast, "diagnostics": tuple(diagnostics)})
+
+
+@router.patch("/{project_id}/teams/{scope}", responses=conflict_response)
+def edit_team(project_id: UUID, scope: Scope, body: EditTeam,
+              version_id: UUID | None = Query(default=None, alias="versionId")) -> ProjectDetail:
+    with database() as db:
+        project = projects.lock_project(db, project_id, body.expected_revision)
+        projects.require_version(db, project_id, version_id)
+        if scope == Scope.PROJECT and version_id is not None:
+            raise projects.UnknownSetting("versionId")
+        projects.edit_team(db, project_id, project["model_version"], scope, version_id, body)
+        return updated_project(db, project_id)
+
+
+@router.patch("/{project_id}/forecast", responses=conflict_response)
+def edit_forecast(project_id: UUID, body: EditForecast) -> ProjectDetail:
+    with database() as db:
+        project = projects.lock_project(db, project_id, body.expected_revision)
+        projects.edit_forecast(db, project_id, project["model_version"], body)
+        return updated_project(db, project_id)
 
 
 @router.get("/{project_id}/tasks/{task_id}")
@@ -256,5 +291,7 @@ if (frontend / "index.html").is_file():
     @app.get("/", include_in_schema=False)
     @app.get("/projects/{project_id}/estimate", include_in_schema=False)
     @app.get("/projects/{project_id}/settings", include_in_schema=False)
+    @app.get("/projects/{project_id}/schedule", include_in_schema=False)
+    @app.get("/projects/{project_id}/forecast", include_in_schema=False)
     def project_page(project_id: UUID | None = None) -> FileResponse:
         return FileResponse(frontend / "index.html")

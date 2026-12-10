@@ -123,7 +123,7 @@ class TeamMemberSnapshot(SnapshotRecord):
 
 
 class TeamPlanSnapshot(SnapshotRecord):
-    id: UUID
+    id: UUID | None = None  # Catalog defaults have no stored plan until the first edit.
     scope: Scope
     version_id: UUID | None = None
     start_date: date

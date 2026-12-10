@@ -1,12 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { api, decimal, formatDays, type EffortRow, type Estimate, type Project, type Scope,
+import { api, decimal, formatDays, projectUrl, type EffortRow, type Estimate, type Project, type Scope,
   type SlotEffort, type TaskGroup } from './api';
 import type { Save } from './ProjectView';
+import { DeliveryOptions, readScope, scopes, writeArea } from './projectArea';
 import { daysPattern, TaskEffortDetails, type SlotDraft } from './TaskEffortDetails';
 
-const scopes: Record<Scope, string> = {
-  project: 'Весь проект', version_with_shared: 'Версия с общими', version_only: 'Только версия',
-};
 const groups: Record<TaskGroup | 'reserve', string> = {
   preliminary: 'Обследование и подготовка', functional: 'Функциональные задачи',
   reserve: 'Резерв', extra: 'Дополнительные работы',
@@ -28,14 +26,6 @@ function slotBody(slot: SlotEffort, draft: SlotDraft) {
     enteredDays: decimal(draft.enteredDays ?? slot.enteredDays) || '0',
     manualOverride: manual === null ? null : decimal(manual),
   };
-}
-
-function DeliveryOptions({ project }: { project: Project }) {
-  return <>
-    <option value="">Общие работы</option>
-    {project.versions.map((version) =>
-      <option key={version.id} value={version.id}>{version.name}{version.archived && ' (в архиве)'}</option>)}
-  </>;
 }
 
 function TaskRow({ row, project, draft, change, clear, disabled, filter, save, focusOnMount }: {
@@ -196,12 +186,7 @@ function TaskRow({ row, project, draft, change, clear, disabled, filter, save, f
 export function EstimateEditor({ project, disabled, save, versionId, onAreaChange }: {
   project: Project; disabled: boolean; save: Save; versionId: string; onAreaChange: () => void;
 }) {
-  const [scope, setScope] = useState<Scope>(() => {
-    const query = new URLSearchParams(location.search);
-    const value = query.get('scope');
-    return value === 'project' || value === 'version_with_shared' || value === 'version_only'
-      ? value : query.has('version') ? 'version_with_shared' : 'project';
-  });
+  const [scope, setScope] = useState(readScope);
   const [data, setData] = useState<{ key: string; estimate: Estimate }>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -243,11 +228,7 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
   }, [project.id, project.revision, scope, versionId, includeExtras, key, retry]);
 
   function setArea(nextScope: Scope, nextVersion: string) {
-    const params = new URLSearchParams(location.search);
-    params.set('scope', nextScope);
-    if (nextVersion) params.set('version', nextVersion);
-    else params.delete('version');
-    history.replaceState(null, '', location.pathname + '?' + params);
+    writeArea(nextScope, nextVersion);
     setScope(nextScope);
     onAreaChange();
     setIncludeExtras(undefined);
@@ -317,6 +298,12 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
         <label className="check"><input type="checkbox" checked={includeExtras ?? estimate.includeExtrasInSchedule}
           onChange={(event) => setIncludeExtras(event.target.checked)} /> Включить допработы в объём плана</label>
       </div>
+      {estimate.schedule && <div>
+        <span>Срок плана</span>
+        <strong>{estimate.schedule.duration === null ? 'Укажите ресурс'
+          : formatDays(estimate.schedule.duration) + ' раб. дн.'}</strong>
+        <a href={projectUrl(project.id, 'schedule') + location.search}>Открыть команду и сроки</a>
+      </div>}
       <details className="direction-totals">
         <summary>Итоги области по видам работ</summary>
         <dl>{Object.entries(project.workTypes).map(([id, work]) =>
