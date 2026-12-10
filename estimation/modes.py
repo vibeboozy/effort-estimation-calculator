@@ -34,12 +34,15 @@ def all_slots_divide_by_enabled(inputs: ModeInputs) -> Decimal:
     return inputs.basis * inputs.coefficient / max(1, inputs.enabled_count)
 
 
-MODEL_VERSION = "2026-27.v3.web.1"
+PREVIOUS_MODEL_VERSION = "2026-27.v3.web.1"
+MODEL_VERSION = "2026-27.v3.web.2"
+_MODES = MappingProxyType({
+    "manual": manual,
+    "split_enabled": split_enabled,
+    "full_per_enabled": full_per_enabled,
+    "all_slots_divide_by_enabled": all_slots_divide_by_enabled,
+})
 MODE_REGISTRY: Mapping[str, Mapping[str, Callable[[ModeInputs], Decimal]]] = MappingProxyType({
-    MODEL_VERSION: MappingProxyType({
-        "manual": manual,
-        "split_enabled": split_enabled,
-        "full_per_enabled": full_per_enabled,
-        "all_slots_divide_by_enabled": all_slots_divide_by_enabled,
-    }),
+    PREVIOUS_MODEL_VERSION: _MODES,
+    MODEL_VERSION: _MODES,
 })

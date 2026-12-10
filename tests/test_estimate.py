@@ -1,6 +1,6 @@
 # TESTS: api effort reserve scope plan forecast budget checklist
 # PURPOSE: Проверяет расчёты и сохранение данных оценки через API на PostgreSQL.
-# DEPENDENCIES: test_migration.py, FastAPI TestClient, calculation-model.json.
+# DEPENDENCIES: test_migration.py, FastAPI TestClient, calculation-models/.
 # DO [TEST-01, TEST-02, TEST-03, TEST-04, TEST-05, TEST-06, TEST-07, TEST-08]:
 #   Сверять расчёты с контрольными значениями ТЗ и повторять расчёт на той же дате.
 # DO [TEST-09, TEST-10]: Проверять неизменность расчёта при записи ответа чек-листа и границы API.
@@ -97,6 +97,9 @@ class EstimateTests(PostgreSQLTestCase):
         self.assertEqual(self.request("GET", self.path + "/checklist", 200), reopened)
 
     def test_spec_example_with_lead_manual_zero_and_auto(self):
+        self.change("PATCH", "/settings", coefficients={
+            key: str(item.value) for key, item in load_catalog("2026-27.v3.web.1").coefficients.items()
+        })
         row = self.add("ТЗ", {"backend_slot_2": "6", "frontend_slot_2": "4"})
         sums = row["totals"]["byWorkType"]
         for key, days in {"specification": "3", "approval": ".6", "manual_qa": "5", "fixes": "6",

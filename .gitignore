@@ -2,4 +2,4 @@ __pycache__/
 .venv/
 node_modules/
 /ui/dist/
-/Калькулятор оценки трудоёмкости 2026-27 v.3.xlsm
+/docs/

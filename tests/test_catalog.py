@@ -1,6 +1,6 @@
 # TESTS: catalog storage
 # PURPOSE: Проверяет загрузку каталога, обработчики режимов и сериализацию типизированных снимков.
-# DEPENDENCIES: calculation-model.json, unittest, Pydantic.
+# DEPENDENCIES: calculation-models/, unittest, Pydantic.
 # DO [TEST-01, TEST-10]: Проверять неизвестные режимы, неверные ссылки и границы числовых значений.
 
 import json
@@ -39,7 +39,19 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual((16, 84, 17), (len(catalog.work_types), len(catalog.rate_card), len(catalog.coefficients)))
         anchor = catalog.rule_reference("risk_management_slot_4")
         self.assertEqual((MODEL_VERSION, "/rules/risk_management_slot_4"), (anchor.model_version, anchor.json_pointer))
-        self.assertEqual(Decimal("0.15"), catalog.coefficients["fixes"].value)
+        self.assertEqual(Decimal("0.15"), load_catalog("2026-27.v3.web.1").coefficients["fixes"].value)
+
+    def test_new_project_coefficients_match_excel_template(self):
+        # Коэффициенты!B4:B20, по идентификаторам независимо от порядка каталога.
+        expected = {
+            "management": ".15", "fixes": ".2", "administration": "0", "manual_qa": ".4",
+            "automated_qa": "0", "review": ".05", "unit_tests": ".2", "risk": ".2",
+            "analysis": ".4", "design": "0", "specification": ".05", "docs": ".1",
+            "approval": ".05", "meetings": "0", "training": "0", "warranty": ".1", "sla": ".1",
+        }
+        settings = SettingsSnapshot.from_catalog(load_catalog())
+        self.assertEqual({key: Decimal(value) for key, value in expected.items()},
+                         {item.coefficient_id: item.value for item in settings.coefficients})
 
     def test_unknown_mode_is_rejected(self):
         with self.assertRaisesRegex(CatalogError, "/workTypes/fixes/mode.*unregistered"):
@@ -72,7 +84,7 @@ class CatalogTests(unittest.TestCase):
         mode = MODE_REGISTRY[catalog.model_version][work.mode]
         inputs = ModeInputs(Decimal(0), Decimal(10), catalog.coefficients["fixes"].value, True, 4)
         self.assertEqual("1 / 0", catalog.rules[work.mode])
-        self.assertEqual(Decimal("1.50"), mode(inputs))
+        self.assertEqual(Decimal("2"), mode(inputs))
         self.assertEqual(mode(inputs), mode(inputs))
 
     def test_modes_use_enabled_flags_and_minimum_divisor(self):

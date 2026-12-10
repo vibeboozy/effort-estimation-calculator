@@ -1,6 +1,6 @@
 # ANCHOR: catalog
 # PURPOSE: Загружает и проверяет каталог закреплённой версии расчётной модели.
-# DEPENDENCIES: calculation-model.json, реестр режимов в estimation/modes.py.
+# DEPENDENCIES: calculation-models/, реестр режимов в estimation/modes.py.
 # CRITICAL [SEC-01]: При загрузке проверять режимы, уникальность ID и ссылки справочников.
 # DONT [SEC-01]: Исполнять текст формул из каталога.
 
@@ -13,10 +13,14 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, PositiveInt, StrictBool, ValidationError, model_validator
 from pydantic.alias_generators import to_camel
 
-from .modes import MODEL_VERSION, MODE_REGISTRY
+from .modes import MODEL_VERSION, MODE_REGISTRY, PREVIOUS_MODEL_VERSION
 from .types import Count, Fraction, Identifier, Margin, NonNegative, Scope
 
-CATALOG_FILES = {MODEL_VERSION: Path(__file__).resolve().parents[1] / "calculation-model.json"}
+_CATALOG_DIR = Path(__file__).resolve().parents[1] / "calculation-models"
+CATALOG_FILES = {
+    version: _CATALOG_DIR / f"{version}.json"
+    for version in (PREVIOUS_MODEL_VERSION, MODEL_VERSION)
+}
 
 
 class CatalogError(ValueError):

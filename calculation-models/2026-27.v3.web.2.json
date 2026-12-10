@@ -1,0 +1,1348 @@
+{
+  "modelVersion": "2026-27.v3.web.2",
+  "units": {
+    "effort": "person_day",
+    "hoursPerDay": 8,
+    "capacityDaysPerMonth": 20,
+    "forecastDaysPerMonth": 21,
+    "currency": "RUB",
+    "percentScale": 1
+  },
+  "coefficients": {
+    "management": {
+      "label": "Управление",
+      "value": 0.15
+    },
+    "fixes": {
+      "label": "Исправление замечаний",
+      "value": 0.2
+    },
+    "administration": {
+      "label": "Администрирование проекта",
+      "value": 0
+    },
+    "manual_qa": {
+      "label": "Ручное тестирование",
+      "value": 0.4
+    },
+    "automated_qa": {
+      "label": "Автоматизированное и нагрузочное тестирование",
+      "value": 0
+    },
+    "review": {
+      "label": "Процент на code review",
+      "value": 0.05
+    },
+    "unit_tests": {
+      "label": "Покрытие кода тестами",
+      "value": 0.2
+    },
+    "risk": {
+      "label": "Риски",
+      "value": 0.2
+    },
+    "analysis": {
+      "label": "Аналитика (Сопровождение разработки)",
+      "value": 0.4
+    },
+    "design": {
+      "label": "Дизайн",
+      "value": 0
+    },
+    "specification": {
+      "label": "Процент на разработку ТЗ",
+      "value": 0.05
+    },
+    "docs": {
+      "label": "Документирование",
+      "value": 0.1
+    },
+    "approval": {
+      "label": "Аналитика (Согласование с Заказчиком)",
+      "value": 0.05
+    },
+    "meetings": {
+      "label": "Коэффициент на встречи",
+      "value": 0
+    },
+    "training": {
+      "label": "Коэффициент на обучение",
+      "value": 0
+    },
+    "warranty": {
+      "label": "Коэффициент на Тех. Поддержку",
+      "value": 0.1
+    },
+    "sla": {
+      "label": "Коэффициент на SLA поддержку",
+      "value": 0.1
+    }
+  },
+  "workTypes": {
+    "management": {
+      "label": "Управление",
+      "mode": "split_enabled",
+      "basis": "sum(other_effective_work_types)",
+      "coefficient": "management",
+      "slots": [
+        {
+          "id": "management_slot_1",
+          "profile": "Project Management - Lead",
+          "enabled": false
+        },
+        {
+          "id": "management_slot_2",
+          "profile": "Project Management - Senior",
+          "enabled": false
+        },
+        {
+          "id": "management_slot_3",
+          "profile": "Project Management - Middle",
+          "enabled": true
+        },
+        {
+          "id": "management_slot_4",
+          "profile": "Project Management - Junior",
+          "enabled": true
+        }
+      ]
+    },
+    "specification": {
+      "label": "Аналитика (ТЗ)",
+      "mode": "split_enabled",
+      "basis": "development",
+      "coefficient": "specification",
+      "slots": [
+        {
+          "id": "specification_slot_1",
+          "profile": "System Analysis - Lead",
+          "enabled": true
+        },
+        {
+          "id": "specification_slot_2",
+          "profile": "Support - Middle",
+          "enabled": true
+        },
+        {
+          "id": "specification_slot_3",
+          "profile": "System Analysis - Middle",
+          "enabled": true
+        },
+        {
+          "id": "specification_slot_4",
+          "profile": "System Analysis - Junior",
+          "enabled": true
+        }
+      ]
+    },
+    "approval": {
+      "label": "Аналитика (Согласование с Заказчиком)",
+      "mode": "split_enabled",
+      "basis": "effective_specification",
+      "coefficient": "approval",
+      "slots": [
+        {
+          "id": "approval_slot_1",
+          "profile": "System Analysis - Lead",
+          "enabled": true
+        },
+        {
+          "id": "approval_slot_2",
+          "profile": "System Analysis - Senior",
+          "enabled": true
+        },
+        {
+          "id": "approval_slot_3",
+          "profile": "System Analysis - Middle",
+          "enabled": true
+        },
+        {
+          "id": "approval_slot_4",
+          "profile": "System Analysis - Junior",
+          "enabled": true
+        }
+      ]
+    },
+    "analysis": {
+      "label": "Аналитика (Сопровождение разработки)",
+      "mode": "split_enabled",
+      "basis": "development",
+      "coefficient": "analysis",
+      "slots": [
+        {
+          "id": "analysis_slot_1",
+          "profile": "System Analysis - Lead",
+          "enabled": true
+        },
+        {
+          "id": "analysis_slot_2",
+          "profile": "System Analysis - Senior",
+          "enabled": true
+        },
+        {
+          "id": "analysis_slot_3",
+          "profile": "System Analysis - Middle",
+          "enabled": true
+        },
+        {
+          "id": "analysis_slot_4",
+          "profile": "System Analysis - Middle",
+          "enabled": true
+        },
+        {
+          "id": "analysis_slot_5",
+          "profile": "System Analysis - Junior",
+          "enabled": true
+        },
+        {
+          "id": "analysis_slot_6",
+          "profile": "System Analysis - Junior",
+          "enabled": true
+        }
+      ]
+    },
+    "architecture": {
+      "label": "Проектирование архитектуры",
+      "mode": "manual",
+      "basis": null,
+      "coefficient": null,
+      "slots": [
+        {
+          "id": "architecture_slot_1",
+          "profile": "Enterprise Architecture - Senior",
+          "enabled": false
+        },
+        {
+          "id": "architecture_slot_2",
+          "profile": "Solution Architecture - Senior",
+          "enabled": false
+        },
+        {
+          "id": "architecture_slot_3",
+          "profile": "Solution Architecture - Middle",
+          "enabled": false
+        },
+        {
+          "id": "architecture_slot_4",
+          "profile": "Solution Architecture - Junior",
+          "enabled": false
+        }
+      ]
+    },
+    "backend": {
+      "label": "Разработка Backend",
+      "mode": "manual",
+      "basis": null,
+      "coefficient": null,
+      "slots": [
+        {
+          "id": "backend_slot_1",
+          "profile": "Java (Kotlin, Jmix, Scala) - Lead",
+          "enabled": false
+        },
+        {
+          "id": "backend_slot_2",
+          "profile": "Java (Kotlin, Jmix, Scala) - Senior",
+          "enabled": true
+        },
+        {
+          "id": "backend_slot_3",
+          "profile": "DB (MS SQL, Oracle, PostgreSQL, ...) - Lead",
+          "enabled": false
+        },
+        {
+          "id": "backend_slot_4",
+          "profile": "DB (MS SQL, Oracle, PostgreSQL, ...) - Senior",
+          "enabled": true
+        },
+        {
+          "id": "backend_slot_5",
+          "profile": "DB (MS SQL, Oracle, PostgreSQL, ...) - Middle",
+          "enabled": true
+        }
+      ]
+    },
+    "frontend": {
+      "label": "Разработка Frontend",
+      "mode": "manual",
+      "basis": null,
+      "coefficient": null,
+      "slots": [
+        {
+          "id": "frontend_slot_1",
+          "profile": "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Lead",
+          "enabled": false
+        },
+        {
+          "id": "frontend_slot_2",
+          "profile": "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Senior",
+          "enabled": true
+        },
+        {
+          "id": "frontend_slot_3",
+          "profile": "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Middle",
+          "enabled": false
+        },
+        {
+          "id": "frontend_slot_4",
+          "profile": "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Junior",
+          "enabled": false
+        }
+      ]
+    },
+    "fixes": {
+      "label": "Исправление замечаний",
+      "mode": "full_per_enabled",
+      "basis": "development",
+      "coefficient": "fixes",
+      "slots": [
+        {
+          "id": "fixes_slot_1",
+          "profile": "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Middle",
+          "enabled": true
+        },
+        {
+          "id": "fixes_slot_2",
+          "profile": "Java (Kotlin, Jmix, Scala) - Middle",
+          "enabled": true
+        },
+        {
+          "id": "fixes_slot_3",
+          "profile": "System Analysis - Middle",
+          "enabled": true
+        },
+        {
+          "id": "fixes_slot_4",
+          "profile": "Functional Testing - Middle",
+          "enabled": true
+        }
+      ]
+    },
+    "unit_tests": {
+      "label": "Покрытие кода тестами",
+      "mode": "all_slots_divide_by_enabled",
+      "basis": "backend_slot_1 + frontend_slot_1",
+      "coefficient": "unit_tests",
+      "slots": [
+        {
+          "id": "unit_tests_slot_1",
+          "profile": "Java (Kotlin, Jmix, Scala) - Senior",
+          "enabled": true
+        },
+        {
+          "id": "unit_tests_slot_2",
+          "profile": "Java (Kotlin, Jmix, Scala) - Lead",
+          "enabled": true
+        },
+        {
+          "id": "unit_tests_slot_3",
+          "profile": "Automated Testing - Senior",
+          "enabled": false
+        },
+        {
+          "id": "unit_tests_slot_4",
+          "profile": "Automated Testing - Middle",
+          "enabled": false
+        }
+      ]
+    },
+    "review": {
+      "label": "Code Review",
+      "mode": "split_enabled",
+      "basis": "development",
+      "coefficient": "review",
+      "slots": [
+        {
+          "id": "review_slot_1",
+          "profile": "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Senior",
+          "enabled": false
+        },
+        {
+          "id": "review_slot_2",
+          "profile": "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Middle",
+          "enabled": false
+        },
+        {
+          "id": "review_slot_3",
+          "profile": "Java (Kotlin, Jmix, Scala) - Lead",
+          "enabled": true
+        },
+        {
+          "id": "review_slot_4",
+          "profile": "Java (Kotlin, Jmix, Scala) - Lead",
+          "enabled": false
+        }
+      ]
+    },
+    "manual_qa": {
+      "label": "Ручное тестирование",
+      "mode": "split_enabled",
+      "basis": "development",
+      "coefficient": "manual_qa",
+      "slots": [
+        {
+          "id": "manual_qa_slot_1",
+          "profile": "Functional Testing - Lead",
+          "enabled": false
+        },
+        {
+          "id": "manual_qa_slot_2",
+          "profile": "Functional Testing - Senior",
+          "enabled": false
+        },
+        {
+          "id": "manual_qa_slot_3",
+          "profile": "Functional Testing - Middle",
+          "enabled": true
+        },
+        {
+          "id": "manual_qa_slot_4",
+          "profile": "Functional Testing - Middle",
+          "enabled": true
+        },
+        {
+          "id": "manual_qa_slot_5",
+          "profile": "Functional Testing - Middle",
+          "enabled": false
+        },
+        {
+          "id": "manual_qa_slot_6",
+          "profile": "Functional Testing - Middle",
+          "enabled": false
+        }
+      ]
+    },
+    "automated_qa": {
+      "label": "Автоматизированное и нагрузочное тестирование",
+      "mode": "split_enabled",
+      "basis": "development",
+      "coefficient": "automated_qa",
+      "slots": [
+        {
+          "id": "automated_qa_slot_1",
+          "profile": "Automated Testing - Lead",
+          "enabled": false
+        },
+        {
+          "id": "automated_qa_slot_2",
+          "profile": "Automated Testing - Middle",
+          "enabled": true
+        },
+        {
+          "id": "automated_qa_slot_3",
+          "profile": "Automated Testing - Middle",
+          "enabled": true
+        },
+        {
+          "id": "automated_qa_slot_4",
+          "profile": "Automated Testing - Senior",
+          "enabled": true
+        },
+        {
+          "id": "automated_qa_slot_5",
+          "profile": "Automated Testing - Senior",
+          "enabled": false
+        },
+        {
+          "id": "automated_qa_slot_6",
+          "profile": "Automated Testing - Senior",
+          "enabled": false
+        }
+      ]
+    },
+    "docs": {
+      "label": "Документирование",
+      "mode": "split_enabled",
+      "basis": "development",
+      "coefficient": "docs",
+      "slots": [
+        {
+          "id": "docs_slot_1",
+          "profile": "System Analysis - Lead",
+          "enabled": false
+        },
+        {
+          "id": "docs_slot_2",
+          "profile": "System Analysis - Middle",
+          "enabled": true
+        },
+        {
+          "id": "docs_slot_3",
+          "profile": "System Analysis - Middle",
+          "enabled": true
+        }
+      ]
+    },
+    "design": {
+      "label": "Дизайн",
+      "mode": "split_enabled",
+      "basis": "effective_frontend",
+      "coefficient": "design",
+      "slots": [
+        {
+          "id": "design_slot_1",
+          "profile": "UX/UI Design - Lead",
+          "enabled": false
+        },
+        {
+          "id": "design_slot_2",
+          "profile": "UX/UI Design - Senior",
+          "enabled": false
+        },
+        {
+          "id": "design_slot_3",
+          "profile": "UX/UI Design - Middle",
+          "enabled": false
+        },
+        {
+          "id": "design_slot_4",
+          "profile": "UX/UI Design - Junior",
+          "enabled": false
+        }
+      ]
+    },
+    "devops": {
+      "label": "DevOps",
+      "mode": "manual",
+      "basis": null,
+      "coefficient": null,
+      "slots": [
+        {
+          "id": "devops_slot_1",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "devops_slot_2",
+          "profile": "DevOps - Middle",
+          "enabled": true
+        },
+        {
+          "id": "devops_slot_3",
+          "profile": "DevOps - Middle",
+          "enabled": true
+        },
+        {
+          "id": "devops_slot_4",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "devops_slot_5",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "devops_slot_6",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        }
+      ]
+    },
+    "other": {
+      "label": "Прочее",
+      "mode": "manual",
+      "basis": null,
+      "coefficient": null,
+      "slots": [
+        {
+          "id": "other_slot_1",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "other_slot_2",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "other_slot_3",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "other_slot_4",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "other_slot_5",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        },
+        {
+          "id": "other_slot_6",
+          "profile": "DevOps - Senior",
+          "enabled": false
+        }
+      ]
+    }
+  },
+  "rateCard": {
+    ".NET - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 73
+    },
+    ".NET - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 319
+    },
+    ".NET - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 185
+    },
+    ".NET - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 262
+    },
+    "1C - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 80
+    },
+    "1C - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 319
+    },
+    "1C - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 178
+    },
+    "1C - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 248
+    },
+    "Android - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 94
+    },
+    "Android - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 396
+    },
+    "Android - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 213
+    },
+    "Android - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 312
+    },
+    "Automated Testing - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 87
+    },
+    "Automated Testing - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 326
+    },
+    "Automated Testing - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 199
+    },
+    "Automated Testing - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 276
+    },
+    "BI (MS BI, Oracle BI, Power BI, Alpha BI, Tableau, ...) - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 312
+    },
+    "BI (MS BI, Oracle BI, Power BI, Alpha BI, Tableau, ...) - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 171
+    },
+    "BI (MS BI, Oracle BI, Power BI, Alpha BI, Tableau, ...) - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 255
+    },
+    "Business Analysis - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 87
+    },
+    "Business Analysis - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 290
+    },
+    "Business Analysis - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 164
+    },
+    "Business Analysis - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 241
+    },
+    "DB (MS SQL, Oracle, PostgreSQL, ...) - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 312
+    },
+    "DB (MS SQL, Oracle, PostgreSQL, ...) - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 171
+    },
+    "DB (MS SQL, Oracle, PostgreSQL, ...) - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 255
+    },
+    "DevOps - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 94
+    },
+    "DevOps - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 417
+    },
+    "DevOps - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 2068
+    },
+    "DevOps - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 3190
+    },
+    "Enterprise Architecture - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 5152
+    },
+    "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 806
+    },
+    "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 3540
+    },
+    "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 1858
+    },
+    "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 2769
+    },
+    "Frontend (JavaScript, Angular, ReactJS, React Native, SmartTV, VueJS, ...) - Trainee": {
+      "grade": "Trainee",
+      "rubPerHour": 425
+    },
+    "Functional Testing - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 666
+    },
+    "Functional Testing - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 290
+    },
+    "Functional Testing - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 143
+    },
+    "Functional Testing - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 220
+    },
+    "Functional Testing - Trainee": {
+      "grade": "Trainee",
+      "rubPerHour": 36
+    },
+    "HCL Notes (ex.Lotus) - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 319
+    },
+    "HCL Notes (ex.Lotus) - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 178
+    },
+    "HCL Notes (ex.Lotus) - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 248
+    },
+    "iOS - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 94
+    },
+    "iOS - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 38
+    },
+    "iOS - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 23
+    },
+    "iOS - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 326
+    },
+    "Java (Kotlin, Jmix, Scala) - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 87
+    },
+    "Java (Kotlin, Jmix, Scala) - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 403
+    },
+    "Java (Kotlin, Jmix, Scala) - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 213
+    },
+    "Java (Kotlin, Jmix, Scala) - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 304
+    },
+    "Java (Kotlin, Jmix, Scala) - Trainee": {
+      "grade": "Trainee",
+      "rubPerHour": 42
+    },
+    "MS SharePoint - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 319
+    },
+    "MS SharePoint - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 185
+    },
+    "MS SharePoint - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 262
+    },
+    "PHP, Bitrix - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 73
+    },
+    "PHP, Bitrix - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 340
+    },
+    "PHP, Bitrix - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 178
+    },
+    "PHP, Bitrix - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 262
+    },
+    "Project Management - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 122
+    },
+    "Project Management - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 347
+    },
+    "Project Management - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 171
+    },
+    "Project Management - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 255
+    },
+    "Python - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 80
+    },
+    "Python - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 361
+    },
+    "Python - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 185
+    },
+    "Python - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 290
+    },
+    "Solution Architecture - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 297
+    },
+    "Solution Architecture - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 368
+    },
+    "Solution Architecture - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 459
+    },
+    "Support - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 52
+    },
+    "Support - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 171
+    },
+    "Support - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 87
+    },
+    "Support - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 129
+    },
+    "Support - Trainee": {
+      "grade": "Trainee",
+      "rubPerHour": 36
+    },
+    "System Analysis - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 87
+    },
+    "System Analysis - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 333
+    },
+    "System Analysis - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 185
+    },
+    "System Analysis - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 269
+    },
+    "UX/UI Design - Junior": {
+      "grade": "Junior",
+      "rubPerHour": 73
+    },
+    "UX/UI Design - Lead": {
+      "grade": "Lead",
+      "rubPerHour": 283
+    },
+    "UX/UI Design - Middle": {
+      "grade": "Middle",
+      "rubPerHour": 157
+    },
+    "UX/UI Design - Senior": {
+      "grade": "Senior",
+      "rubPerHour": 227
+    }
+  },
+  "scopes": {
+    "project": {
+      "includeExtrasInSchedule": false,
+      "releases": 1,
+      "warrantyYears": 1,
+      "slaYears": 1,
+      "team": {
+        "management": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "specification": {
+          "fte": 3,
+          "utilization": 0.8
+        },
+        "approval": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "analysis": {
+          "fte": 3,
+          "utilization": 0.8
+        },
+        "architecture": {
+          "fte": 0,
+          "utilization": 0.8
+        },
+        "backend": {
+          "fte": 4,
+          "utilization": 0.8
+        },
+        "frontend": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "fixes": {
+          "fte": 4,
+          "utilization": 0.8
+        },
+        "unit_tests": {
+          "fte": 0,
+          "utilization": 0.8
+        },
+        "review": {
+          "fte": 1,
+          "utilization": 0.2
+        },
+        "manual_qa": {
+          "fte": 2,
+          "utilization": 0.8
+        },
+        "automated_qa": {
+          "fte": 2.2,
+          "utilization": 0.8
+        },
+        "docs": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "design": {
+          "fte": 0,
+          "utilization": 0.8
+        },
+        "devops": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "other": {
+          "fte": 0,
+          "utilization": 0.8
+        }
+      }
+    },
+    "version_with_shared": {
+      "includeExtrasInSchedule": true,
+      "releases": 1,
+      "warrantyYears": 1,
+      "slaYears": 0,
+      "team": {
+        "management": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "specification": {
+          "fte": 3,
+          "utilization": 0.8
+        },
+        "approval": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "analysis": {
+          "fte": 3,
+          "utilization": 0.8
+        },
+        "architecture": {
+          "fte": 0,
+          "utilization": 0.8
+        },
+        "backend": {
+          "fte": 4,
+          "utilization": 0.8
+        },
+        "frontend": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "fixes": {
+          "fte": 4,
+          "utilization": 0.8
+        },
+        "unit_tests": {
+          "fte": 0,
+          "utilization": 0.8
+        },
+        "review": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "manual_qa": {
+          "fte": 2,
+          "utilization": 0.8
+        },
+        "automated_qa": {
+          "fte": 2.2,
+          "utilization": 0.8
+        },
+        "docs": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "design": {
+          "fte": 0,
+          "utilization": 0.8
+        },
+        "devops": {
+          "fte": 1,
+          "utilization": 0.8
+        },
+        "other": {
+          "fte": 0,
+          "utilization": 0.8
+        }
+      }
+    },
+    "version_only": {
+      "includeExtrasInSchedule": false,
+      "releases": 1,
+      "warrantyYears": 1,
+      "slaYears": 4,
+      "team": {
+        "management": {
+          "fte": 2.5,
+          "utilization": 0.9
+        },
+        "specification": {
+          "fte": 3.5,
+          "utilization": 0.9
+        },
+        "approval": {
+          "fte": 0,
+          "utilization": 0.9
+        },
+        "analysis": {
+          "fte": 6,
+          "utilization": 0.9
+        },
+        "architecture": {
+          "fte": 2,
+          "utilization": 0.9
+        },
+        "backend": {
+          "fte": 30,
+          "utilization": 0.9
+        },
+        "frontend": {
+          "fte": 0,
+          "utilization": 0.9
+        },
+        "fixes": {
+          "fte": 0,
+          "utilization": 0.9
+        },
+        "unit_tests": {
+          "fte": 0,
+          "utilization": 0.9
+        },
+        "review": {
+          "fte": 0,
+          "utilization": 0.9
+        },
+        "manual_qa": {
+          "fte": 9,
+          "utilization": 0.9
+        },
+        "automated_qa": {
+          "fte": 3,
+          "utilization": 0.9
+        },
+        "docs": {
+          "fte": 2,
+          "utilization": 0.9
+        },
+        "design": {
+          "fte": 0,
+          "utilization": 0.9
+        },
+        "devops": {
+          "fte": 0.25,
+          "utilization": 0.9
+        },
+        "other": {
+          "fte": 0,
+          "utilization": 0.9
+        }
+      }
+    }
+  },
+  "checklist": {
+    "Общие работы": [
+      "Время на code review",
+      "Время на разработку документации",
+      "Время на изучение новых технологий",
+      "Время на изучение новых API",
+      "Время на разработку Unit и интеграционных тестов",
+      "Время на разработку приемочных тестов",
+      "Время на изготовление шаблонов (изображений, текстов, объектов) для демонстрации",
+      "Время на аналитические работы",
+      "Время на обновление и модификацию технического задания",
+      "Время на рефакторинг",
+      "Время на обработку изменений (CR)",
+      "Время на мультиязычность",
+      "Время на разработку с \nучётом требований безопасности",
+      "Время на проработку архитектуры",
+      "Время на разработку механизма \nотключения разрабатываемого функционала",
+      "Время на создание конфигураций для различных сред исполнения"
+    ],
+    "Работы по Backend": [
+      "Время на проектирование API",
+      "Время на разработку качественного логирования",
+      "Время на разработку скриптов миграции",
+      "Время на обеспечение достаточной \nпроизводительности системы"
+    ],
+    "Базовые работы по Frontend": [
+      "Время на разработку-внедрение каркаса для SPA",
+      "Время на обеспечение кроссбраузерности",
+      "Время на технический дизайн",
+      "Время на поддержку тем",
+      "Время на поддержку различных\n устройств (например STB)",
+      "Время на доработку дизайна"
+    ],
+    "Работы по интеграции с внешними системами": [
+      "Время на разработку заглушек для внешних систем",
+      "Время на обеспечение корректной работы\nв случае сбоя внешней системы",
+      "Время на реализацию мониторинга доступности\nвнешних систем"
+    ],
+    "Коммуникация": [
+      "Время на  согласование взаимодействий между \nсерверными и клиентскими разработчиками",
+      "Время на планирование релизов, итераций и прочее",
+      "Время на обучение, совещания, демо и прочее",
+      "Время на формирование команды",
+      "Время на адаптацию новых сотрудников",
+      "Время на поиск и вовлечение подрядчиков",
+      "Время на общение с заказчиком и \nдругими участниками проекта"
+    ],
+    "Инфраструктурные работы": [
+      "Время на нагрузочное тестирование.",
+      "Время на пуско-наладочные работы",
+      "Время на тестирование безопасности",
+      "Время на тестирование отказоустойчивость и \nвысокой доступности системы.",
+      "Время на миграцию данных",
+      "Время на разворачивание тестовых сред.",
+      "Время на организацию мониторинга",
+      "Время на создание контейнеров для поставки ПО"
+    ],
+    "Сдача работ": [
+      "Время на подготовку ПМИ",
+      "Время на подготовку тестовых условий",
+      "Время на пробное прохождение ПМИ",
+      "Время на ПСИ",
+      "Время на обработку протокола приемки, исправление замечаний, подготовку нового релиза и демонстрацию исправлений"
+    ],
+    "Выпуск релиза": [
+      "Время на тестирование релиза",
+      "Время на написание примечаний к релизу (release notes)",
+      "Время на версионирование (отдельная ветка в git) релизов",
+      "Время на стабилизацию релиза"
+    ]
+  },
+  "additionalWorkSuggestions": [
+    "Выпуск релиза (регресс и стабилизация)",
+    "Обеспечить документирование в части ИБ: Модель угроз/Модель нарушителя, ЧТЗ на СЗИ, Эксплуатационная документация",
+    "Обеспечить отказоустойчивость системы",
+    "Переход инфраструктуры на Kubernetes",
+    "Обеспечить отказоустойчивость BD на BIHA",
+    "Разработка документации",
+    "Предварительные испытания",
+    "Опытная эксплуатация",
+    "Приёмочные испытания",
+    "Встречи/совещания",
+    "Администрирование",
+    "Затраты на предварительную аналитику и оценку трудозатрат"
+  ],
+  "forecastTeam": {
+    "specification": {
+      "utilization": 0.9,
+      "parallelShare": 0.9
+    },
+    "approval": {
+      "utilization": 0.9,
+      "parallelShare": 0.2
+    },
+    "analysis": {
+      "utilization": 0.9,
+      "parallelShare": 0.4
+    },
+    "architecture": {
+      "utilization": 0.9,
+      "parallelShare": 0.8
+    },
+    "backend": {
+      "utilization": 0.9,
+      "parallelShare": 1.0
+    },
+    "frontend": {
+      "utilization": 0.9,
+      "parallelShare": 0.25
+    },
+    "fixes": {
+      "utilization": 0.9,
+      "parallelShare": 0.9
+    },
+    "unit_tests": {
+      "utilization": 0.9,
+      "parallelShare": 0.9
+    },
+    "review": {
+      "utilization": 0.5,
+      "parallelShare": 0.0
+    },
+    "manual_qa": {
+      "utilization": 0.9,
+      "parallelShare": 0.25
+    },
+    "automated_qa": {
+      "utilization": 0.4,
+      "parallelShare": 0.9
+    },
+    "docs": {
+      "utilization": 0.9,
+      "parallelShare": 0.9
+    },
+    "design": {
+      "utilization": 0.9,
+      "parallelShare": 0.9
+    },
+    "devops": {
+      "utilization": 0.9,
+      "parallelShare": 1.0
+    },
+    "other": {
+      "utilization": 0.9,
+      "parallelShare": 0.0
+    }
+  },
+  "commercial": {
+    "margins": [
+      0.3,
+      0.5
+    ],
+    "vatProjectLabor": 0.22,
+    "vatExpenses": 0.2,
+    "vatVersion": 0.2,
+    "vatLegacyStage": 0.18
+  },
+  "versionLabels": [
+    "Версия №1",
+    "Версия №2",
+    "Версия №3",
+    "Версия №4",
+    "Версия №5",
+    "Версия №6",
+    "Версия №7",
+    "Версия №8",
+    "Версия №9",
+    "Версия №10",
+    "Версия №11",
+    "Версия №12",
+    "Риски"
+  ],
+  "checklistStatuses": [
+    "Полностью учтено",
+    "Не учтено",
+    "Учтено с ограничениями",
+    null,
+    "Данная работа не нужна"
+  ],
+  "rules": {
+    "development": "effective_backend + effective_frontend",
+    "manual": "entered_days or 0",
+    "split_enabled": "basis * coefficient * enabled / max(1, count_enabled_in_work_type)",
+    "full_per_enabled": "basis * coefficient * enabled",
+    "all_slots_divide_by_enabled": "basis * coefficient / max(1, count_enabled_in_work_type)",
+    "effective_slot": "manual_override if present else calculated_slot",
+    "effective_work_type": "sum(effective_slot)",
+    "risk_slot": "sum(effective_slot across functional and preliminary tasks) * risk",
+    "risk_manual_qa_slot": "(backend_risk + frontend_risk) * manual_qa * enabled / max(1,count_enabled_manual_qa)",
+    "risk_management_slot_4": "sum(non_management_risk) * management * enabled / 2",
+    "labor_days": "sum(scoped_task_days + scoped_risk_days + scoped_extra_days)",
+    "warranty_days": "labor_days * warranty * warranty_years",
+    "sla_days": "labor_days * warranty * sla * sla_years",
+    "labor_cost": "sum((labor_days + warranty_days + sla_days) * rub_per_hour * hours_per_day by slot)",
+    "version_cost": "sum(labor_days * rub_per_hour * hours_per_day by slot)",
+    "expense_cost": "sum(quantity * unit_cost)",
+    "net_price": "cost / (1 - margin)",
+    "gross_price": "net_price * (1 + applicable_vat)",
+    "contract_price": "sum(article_prices for the same margin and tax display)",
+    "capacity": "fte * utilization * capacity_days_per_month if work_days > 0 else 0",
+    "duration": "work_days / (fte * utilization) when work_days > 0",
+    "share": "work_days / total_scope_days when total_scope_days > 0",
+    "project_duration": "max(duration by work_type)",
+    "finish": "workday_after(start, floor(project_duration), calendar)",
+    "forecast_days": "work_days * hours_per_day / (fte * forecast_utilization * hours_per_day) when work_days > 0",
+    "non_parallel_days": "forecast_days * (1 - parallel_share)",
+    "sequential": "sum(forecast_days)",
+    "parallel": "max(forecast_days)",
+    "mixed": "sequential - mean(parallel_share) * (sequential - parallel)",
+    "forecast_months": "scenario_days / forecast_days_per_month"
+  }
+}

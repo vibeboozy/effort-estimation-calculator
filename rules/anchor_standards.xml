@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rules xml:lang="ru">
-  <rule id="ANCHOR-01" source="ТЗ §§2,9">Для расшифровки использовать точный ключ calculation-model.json из rules вместе с modelVersion. Для ссылки на каталог указывать JSON Pointer, например /rules/risk_management_slot_4.</rule>
+  <rule id="ANCHOR-01" source="ТЗ §§2,9">Для расшифровки использовать точный ключ из раздела rules каталога модели вместе с modelVersion. Для ссылки на каталог указывать JSON Pointer, например /rules/risk_management_slot_4.</rule>
   <rule id="ANCHOR-02" source="ТЗ §§4,5">Идентифицировать позицию по slots[].id, например backend_slot_1. Смена профиля, грейда или отображаемого названия сохраняет смысл якоря. Ссылку на фактическую задачу передавать её проектным ID.</rule>
   <rule id="ANCHOR-03" source="Соглашение документации">Каждому правилу присваивать стабильный уникальный ID с префиксом файла CODE, DB, SEC, TEST или ANCHOR. Добавлять новые номера без перенумерации действующих. Атрибут source указывает раздел ТЗ, ключ каталога или соглашение документации.</rule>
   <rule id="ANCHOR-04" source="Соглашение документации">Ссылаться на узел графа по module/@id, на этап по stage/@id. edge/@from и edge/@to должны разрешаться в узлы графа. В stage/@modules и stage/@dependsOn перечислять ID через пробел. Зависимости этапов должны быть ацикличны.</rule>
