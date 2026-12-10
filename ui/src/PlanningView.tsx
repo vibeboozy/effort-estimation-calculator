@@ -1,3 +1,8 @@
+// MODULE: ui
+// PURPOSE: Редактирует команду и параметры прогноза, показывает сроки и сценарии параллельности.
+// DEPENDENCIES: api.ts, ProjectView.tsx, projectArea.tsx, TaskEffortDetails.tsx.
+// DO [CODE-06, CODE-10]: Показывать направления, ограничивающие срок, и причины недоступного результата.
+
 import { useEffect, useState } from 'react';
 import { api, decimal, formatDays, projectUrl, type Estimate, type Finish, type Forecast,
   type Project, type Schedule, type Scope } from './api';

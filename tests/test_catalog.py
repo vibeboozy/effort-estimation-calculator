@@ -1,3 +1,8 @@
+# TESTS: catalog storage
+# PURPOSE: Проверяет загрузку каталога, обработчики режимов и сериализацию типизированных снимков.
+# DEPENDENCIES: calculation-model.json, unittest, Pydantic.
+# DO [TEST-01, TEST-10]: Проверять неизвестные режимы, неверные ссылки и границы числовых значений.
+
 import json
 import unittest
 from decimal import Decimal

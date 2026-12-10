@@ -1,3 +1,7 @@
+# MODULE: storage
+# PURPOSE: Подключает Alembic к проектной базе и выполняет миграции.
+# DEPENDENCIES: alembic.ini, DATABASE_URL, SQLAlchemy.
+
 import os
 
 from alembic import context

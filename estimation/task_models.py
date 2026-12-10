@@ -1,3 +1,8 @@
+# MODULE: api
+# PURPOSE: Описывает команды изменения задач, позиций и ручных замен.
+# DEPENDENCIES: project_models.py, storage, Pydantic.
+# CRITICAL [CODE-02, DB-02]: Принимать дни десятичными строками и различать ручной ноль и null.
+
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID

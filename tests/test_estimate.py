@@ -1,3 +1,10 @@
+# TESTS: api effort reserve scope plan forecast budget checklist
+# PURPOSE: Проверяет расчёты и сохранение данных оценки через API на PostgreSQL.
+# DEPENDENCIES: test_migration.py, FastAPI TestClient, calculation-model.json.
+# DO [TEST-01, TEST-02, TEST-03, TEST-04, TEST-05, TEST-06, TEST-07, TEST-08]:
+#   Сверять расчёты с контрольными значениями ТЗ и повторять расчёт на той же дате.
+# DO [TEST-09, TEST-10]: Проверять неизменность расчёта при записи ответа чек-листа и границы API.
+
 from decimal import Decimal
 from unittest.mock import patch
 from urllib.parse import quote

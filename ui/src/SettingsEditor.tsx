@@ -1,3 +1,7 @@
+// MODULE: ui
+// PURPOSE: Редактирует проектные ставки, позиции, коэффициенты, календарь и параметры предложения.
+// DEPENDENCIES: api.ts, команда сохранения из ProjectView.tsx.
+
 import { useState } from 'react';
 import { decimal, type CalendarException, type Project, type RateEdit, type SlotEdit } from './api';
 

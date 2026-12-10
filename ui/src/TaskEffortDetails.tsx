@@ -1,3 +1,8 @@
+// MODULE: ui
+// PURPOSE: Показывает расшифровку задачи и редактирует дни и ручные замены по позициям.
+// DEPENDENCIES: api.ts.
+// CRITICAL [DB-02, CODE-09]: Различать ручной ноль и «Авто», показывать принятое значение вместе с расчётом.
+
 import { formatDays, type EffortRow, type Project, type SlotEffort } from './api';
 
 export interface SlotDraft {

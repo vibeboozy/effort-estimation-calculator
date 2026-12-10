@@ -1,3 +1,8 @@
+// MODULE: ui
+// PURPOSE: Предоставляет экранам проекта текущую поставку, ревизию и общий механизм сохранения.
+// DEPENDENCIES: api.ts, компоненты экранов проекта.
+// CRITICAL [SEC-04]: При HTTP 409 предложить перечитать проект, сохранив черновик в форме.
+
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, projectUrl, type Delivery, type Project } from './api';
 import { EstimateEditor } from './EstimateEditor';

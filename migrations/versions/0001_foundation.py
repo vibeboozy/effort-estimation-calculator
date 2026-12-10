@@ -1,3 +1,8 @@
+# MODULE: storage
+# PURPOSE: Создаёт исходную схему PostgreSQL для проектных снимков, задач и ответов чек-листа.
+# DEPENDENCIES: Alembic, PostgreSQL.
+# CRITICAL [DB-01, DB-02]: Разделять идентификаторы и ревизии и хранить ручной ноль отдельно от отсутствия замены.
+
 """Create the initial project snapshot schema."""
 
 from alembic import op

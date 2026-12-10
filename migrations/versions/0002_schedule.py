@@ -1,3 +1,7 @@
+# MODULE: storage
+# PURPOSE: Позволяет хранить отдельные планы общих работ для двух версионных областей.
+# DEPENDENCIES: 0001_foundation.py, Alembic.
+
 """Allow independent plans for general works in each delivery scope."""
 
 from alembic import op

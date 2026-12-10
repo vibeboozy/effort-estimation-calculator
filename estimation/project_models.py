@@ -1,3 +1,8 @@
+# MODULE: api
+# PURPOSE: Описывает контракты проектов, настроек, команд и расходов и проверяет входные значения.
+# DEPENDENCIES: storage, Pydantic.
+# CRITICAL [CODE-02, DB-06]: Принимать дробные значения строками и требовать ревизию для изменений проекта.
+
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self

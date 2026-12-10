@@ -1,3 +1,8 @@
+# MODULE: projects
+# PURPOSE: Читает и сохраняет задачи и их позиции в границах проекта.
+# DEPENDENCIES: projects.py, task_models.py, storage, psycopg.
+# CRITICAL [SEC-02]: Проверять принадлежность задач, поставок и позиций текущему проекту.
+
 from collections import defaultdict
 from uuid import UUID, uuid4
 

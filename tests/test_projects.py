@@ -1,3 +1,8 @@
+# TESTS: projects api storage
+# PURPOSE: Проверяет жизненный цикл проекта, копирование и конкурентные изменения через API.
+# DEPENDENCIES: test_migration.py, FastAPI TestClient, psycopg.
+# DO [TEST-09, TEST-10]: Проверять независимость копии, конфликт ревизий и откат ошибочных изменений.
+
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from threading import Barrier

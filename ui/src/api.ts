@@ -1,3 +1,8 @@
+// MODULE: ui
+// PURPOSE: Описывает контракты клиента, отправляет запросы и форматирует результаты оценки.
+// DEPENDENCIES: api, Fetch API и Intl браузера.
+// CRITICAL [CODE-02]: Передавать дробные значения строками и округлять числовые результаты при выводе.
+
 export interface ProjectSummary {
   id: string;
   name: string;

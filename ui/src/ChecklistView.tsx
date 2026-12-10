@@ -1,3 +1,8 @@
+// MODULE: ui
+// PURPOSE: Редактирует ответы чек-листа и открывает форму ручного добавления работы.
+// DEPENDENCIES: api.ts, ProjectView.tsx, EstimateEditor.tsx.
+// DO [DB-05, CODE-09]: Показывать незавершённое ограничение и запрашивать комментарий перед сохранением ответа.
+
 import { useEffect, useRef, useState } from 'react';
 import { api, projectUrl, type Project } from './api';
 import type { Save } from './ProjectView';

@@ -1,3 +1,7 @@
+# MODULE: storage
+# PURPOSE: Задаёт общие типы денежных и числовых величин, идентификаторов и областей оценки.
+# DEPENDENCIES: Decimal, Pydantic.
+
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated

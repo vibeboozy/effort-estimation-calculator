@@ -1,3 +1,8 @@
+# MODULE: catalog
+# PURPOSE: Регистрирует обработчики способов расчёта и распределения дней по позициям.
+# DEPENDENCIES: Decimal.
+# CRITICAL [CODE-04]: Сохранять отдельные правила распределения и минимальный делитель.
+
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal

@@ -1,3 +1,8 @@
+// MODULE: ui
+// PURPOSE: Показывает статьи бюджета для двух марж и редактирует расходы и годы поддержки.
+// DEPENDENCIES: api.ts, ProjectView.tsx, projectArea.tsx.
+// DO [CODE-08, CODE-10]: Отмечать справочную поддержку поставок и указывать профили с отсутствующей ставкой.
+
 import { Fragment, useEffect, useState } from 'react';
 import { api, decimal, formatDays, formatMoney, formatPercent, projectUrl, type Budget,
   type BudgetArticle, type Estimate, type Expense, type Price, type Project, type Scope } from './api';

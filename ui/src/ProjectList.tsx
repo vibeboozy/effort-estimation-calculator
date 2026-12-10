@@ -1,3 +1,7 @@
+// MODULE: ui
+// PURPOSE: Показывает список проектов с поиском, архивом и ценой по выбранной марже.
+// DEPENDENCIES: api.ts.
+
 import { useEffect, useState } from 'react';
 import { api, formatDays, formatMoney, formatPercent, projectUrl, type Project, type ProjectSummary } from './api';
 

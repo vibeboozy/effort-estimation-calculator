@@ -1,3 +1,9 @@
+// MODULE: ui
+// PURPOSE: Редактирует задачи и показывает трудоёмкость выбранной области и всего проекта.
+// DEPENDENCIES: api.ts, ProjectView.tsx, projectArea.tsx, TaskEffortDetails.tsx.
+// DO [CODE-05, CODE-06]: Вводить допработы вручную и применять их переключатель к объёму плана.
+// DO [CODE-09]: Поддерживать клавиатурный ввод, фокус при ошибке и подтверждение удаления заполненной задачи.
+
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { api, decimal, formatDays, projectUrl, type EffortRow, type Estimate, type Project, type Scope,
   type SlotEffort, type TaskGroup } from './api';

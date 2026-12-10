@@ -1,3 +1,7 @@
+// MODULE: ui
+// PURPOSE: Хранит выбор области и поставки в URL и формирует варианты поставок.
+// DEPENDENCIES: api.ts, History API браузера.
+
 import type { Project, Scope } from './api';
 
 export const scopes: Record<Scope, string> = {

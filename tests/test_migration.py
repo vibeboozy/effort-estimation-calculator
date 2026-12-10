@@ -1,3 +1,8 @@
+# TESTS: storage
+# PURPOSE: Проверяет миграции, ограничения и сохранение существующих данных PostgreSQL.
+# DEPENDENCIES: alembic.ini, migrations/versions, TEST_DATABASE_URL, psycopg.
+# DO [DB-07, TEST-10]: Проверять существующие записи, точность, ограничения и откат транзакции.
+
 import os
 import unittest
 from decimal import Decimal
