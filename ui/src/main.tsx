@@ -1,3 +1,8 @@
+// ANCHOR: ui
+// PURPOSE: Открывает список проектов, оценку или настройки по URL.
+// DEPENDENCIES: api — данные проекта, команды сохранения и ревизии.
+// CRITICAL [SEC-04]: При HTTP 409 предложить перечитать проект, сохранив черновик в форме.
+
 import { createRoot } from 'react-dom/client';
 import { ProjectList } from './ProjectList';
 import { ProjectView } from './ProjectView';

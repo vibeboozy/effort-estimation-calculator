@@ -1,3 +1,9 @@
+# ANCHOR: api
+# PURPOSE: Публикует контракты FastAPI под /api/v1 и управляет транзакциями запросов.
+# DEPENDENCIES: projects — операции с проектами и проверка ревизии.
+# CRITICAL [SEC-02, SEC-04]: Проверять принадлежность дочерних сущностей проекту
+#   и возвращать HTTP 409 при устаревшей ревизии.
+
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager

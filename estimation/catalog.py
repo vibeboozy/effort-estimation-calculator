@@ -1,3 +1,9 @@
+# ANCHOR: catalog
+# PURPOSE: Загружает и проверяет каталог закреплённой версии расчётной модели.
+# DEPENDENCIES: calculation-model.json, реестр режимов в estimation/modes.py.
+# CRITICAL [SEC-01]: При загрузке проверять режимы, уникальность ID и ссылки справочников.
+# DONT [SEC-01]: Исполнять текст формул из каталога.
+
 import json
 from collections.abc import Mapping
 from decimal import Decimal

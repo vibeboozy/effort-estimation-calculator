@@ -1,3 +1,9 @@
+# ANCHOR: storage
+# PURPOSE: Описывает снимок входных данных проекта и копирует настройки из шаблона.
+# DEPENDENCIES: catalog задаёт начальные настройки, схема PostgreSQL задаёт формат хранения.
+# CRITICAL [DB-01]: Версия модели, UUID поставки и ревизия проекта — отдельные поля.
+# DO [DB-02]: Сохранять различие между ручным нулём и отсутствием ручной замены.
+
 from datetime import date
 from enum import StrEnum
 from typing import Literal

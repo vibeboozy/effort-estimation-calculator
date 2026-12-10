@@ -1,3 +1,10 @@
+# ANCHOR: projects
+# PURPOSE: Управляет жизненным циклом проектов, поставками и проектными настройками.
+# DEPENDENCIES: catalog даёт начальные значения, storage — снимки и схему PostgreSQL.
+# CRITICAL [DB-06, SEC-04]: Проверять ревизию и выполнять запись в одной транзакции
+#   под блокировкой строки проекта.
+# DO [DB-06]: При копировании назначать новые UUID и переназначать внутренние ссылки.
+
 from datetime import date
 from functools import lru_cache
 from uuid import UUID, uuid4

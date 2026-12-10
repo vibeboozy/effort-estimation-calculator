@@ -15,28 +15,28 @@
     <accept>Дубликат независим от оригинала. Две вкладки воспроизводят конфликт 409.</accept>
   </stage>
   <stage id="estimate" dependsOn="projects" modules="effort reserve scope ui api">
-    <rules refs="CODE-01 CODE-02 CODE-03 CODE-04 CODE-05 CODE-06 CODE-09 CODE-10 DB-02 DB-06 SEC-02 SEC-03 SEC-04 SEC-05 ANCHOR-01 ANCHOR-02"/>
+    <rules refs="CODE-01 CODE-02 CODE-03 CODE-04 CODE-05 CODE-06 CODE-09 CODE-10 DB-02 DB-06 SEC-02 SEC-03 SEC-04 SEC-05 ANCHOR-01 ANCHOR-02 ANCHOR-06"/>
     <tests refs="TEST-01 TEST-02 TEST-03 TEST-04 TEST-10"/>
     <title>Рассчитать оценку по позициям</title>
     <work>Добавить таблицу задач, клавиатурный ввод, детализацию, режимы, резерв и области.</work>
     <accept>Примеры §§5 и 10 воспроизводятся от ввода дней до сброса ручной замены.</accept>
   </stage>
   <stage id="schedule" dependsOn="estimate" modules="plan forecast api ui">
-    <rules refs="CODE-02 CODE-06 CODE-07 CODE-10 DB-04 SEC-02 SEC-03 ANCHOR-01"/>
+    <rules refs="CODE-02 CODE-06 CODE-07 CODE-10 DB-04 SEC-02 SEC-03 ANCHOR-01 ANCHOR-06"/>
     <tests refs="TEST-03 TEST-04 TEST-05 TEST-06 TEST-10"/>
     <title>Рассчитать сроки и прогноз</title>
     <work>Добавить команды областей, исключения календаря и три сценария.</work>
     <accept>Для 8 дней при 0,5 FTE и 80% срок равен 20 рабочим дням. Прогноз из §10 даёт 16, 13 и 10 дней.</accept>
   </stage>
   <stage id="commercial" dependsOn="estimate" modules="budget api ui">
-    <rules refs="CODE-02 CODE-06 CODE-08 CODE-10 DB-03 DB-04 DB-05 SEC-02 SEC-03 ANCHOR-01"/>
+    <rules refs="CODE-02 CODE-06 CODE-08 CODE-10 DB-03 DB-04 DB-05 SEC-02 SEC-03 ANCHOR-01 ANCHOR-06"/>
     <tests refs="TEST-03 TEST-07 TEST-08 TEST-10"/>
     <title>Собрать бюджет</title>
     <work>Добавить расходы, годы поддержки, ставки НДС и обе маржи.</work>
     <accept>Сверены суммы 134 000 и 187 600 рублей при разных маржах из §10.</accept>
   </stage>
   <stage id="delivery" dependsOn="schedule commercial" modules="checklist ui api">
-    <rules refs="CODE-09 CODE-10 DB-05 DB-06 SEC-02 SEC-04 SEC-05 ANCHOR-03 ANCHOR-04 ANCHOR-05"/>
+    <rules refs="CODE-09 CODE-10 DB-05 DB-06 SEC-02 SEC-04 SEC-05 ANCHOR-03 ANCHOR-04 ANCHOR-05 ANCHOR-06"/>
     <tests refs="TEST-01 TEST-02 TEST-03 TEST-04 TEST-05 TEST-06 TEST-07 TEST-08 TEST-09 TEST-10"/>
     <title>Завершить проверку оценки</title>
     <work>Добавить чек-лист, переход к ручному добавлению работы и провести сквозную приёмку всех экранов.</work>
