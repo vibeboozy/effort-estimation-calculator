@@ -1,0 +1,1 @@
+"""Effort estimation domain."""

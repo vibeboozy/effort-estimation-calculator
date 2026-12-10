@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graph xml:lang="ru">
+  <legend>Дуга направлена от поставщика данных или контракта к потребителю.</legend>
+  <modules>
+    <module id="catalog">Загрузка и проверка версии модели, реестр режимов</module>
+    <module id="storage">Снимки проектов, ревизии и транзакции PostgreSQL</module>
+    <module id="projects">Жизненный цикл проекта, поставки, настройки и дублирование</module>
+    <module id="effort">Дни задач по позициям, ручные замены и итог задачи</module>
+    <module id="reserve">Строка резерва из основных работ</module>
+    <module id="scope">Отбор строк по проекту, поставке и назначению отчёта</module>
+    <module id="plan">Мощность команды, сроки и календарь</module>
+    <module id="forecast">Три сценария параллельности</module>
+    <module id="budget">Ставки, поддержка, расходы, маржа и НДС</module>
+    <module id="checklist">Статусы, комментарии и полнота оценки</module>
+    <module id="api">Контракты FastAPI, диагностика и ревизии</module>
+    <module id="ui">Экраны React, ввод и расшифровки</module>
+  </modules>
+  <edges>
+    <edge from="catalog" to="projects">шаблон для нового снимка</edge>
+    <edge from="storage" to="projects">чтение и сохранение агрегата</edge>
+    <edge from="catalog" to="effort">режимы закреплённой версии</edge>
+    <edge from="projects" to="effort">задачи и проектные коэффициенты</edge>
+    <edge from="effort" to="reserve">принятые дни основных работ</edge>
+    <edge from="reserve" to="scope">готовая строка с поставкой</edge>
+    <edge from="effort" to="scope">основные и независимые строки</edge>
+    <edge from="scope" to="plan">объём с учётом переключателя допработ</edge>
+    <edge from="scope" to="forecast">объём всего проекта по направлениям</edge>
+    <edge from="projects" to="forecast">FTE общей команды и параметры прогноза</edge>
+    <edge from="projects" to="plan">команда области и календарь</edge>
+    <edge from="scope" to="budget">все строки сметы в области</edge>
+    <edge from="projects" to="budget">ставки, расходы, годы поддержки и налоги</edge>
+    <edge from="projects" to="checklist">проектные ответы</edge>
+    <edge from="projects" to="api">данные и результаты</edge>
+    <edge from="effort" to="api">данные и результаты</edge>
+    <edge from="plan" to="api">данные и результаты</edge>
+    <edge from="forecast" to="api">данные и результаты</edge>
+    <edge from="budget" to="api">данные и результаты</edge>
+    <edge from="checklist" to="api">данные и результаты</edge>
+    <edge from="api" to="ui">OpenAPI, итоги, диагностика и расшифровки</edge>
+  </edges>
+</graph>
