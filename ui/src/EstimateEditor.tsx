@@ -1,0 +1,373 @@
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { api, decimal, formatDays, type EffortRow, type Estimate, type Project, type Scope,
+  type SlotEffort, type TaskGroup } from './api';
+import type { Save } from './ProjectView';
+import { daysPattern, TaskEffortDetails, type SlotDraft } from './TaskEffortDetails';
+
+const scopes: Record<Scope, string> = {
+  project: 'Весь проект', version_with_shared: 'Версия с общими', version_only: 'Только версия',
+};
+const groups: Record<TaskGroup | 'reserve', string> = {
+  preliminary: 'Обследование и подготовка', functional: 'Функциональные задачи',
+  reserve: 'Резерв', extra: 'Дополнительные работы',
+};
+const validDays = new RegExp('^(?:' + daysPattern + ')$');
+const nonzero = (value: string) => /[1-9]/.test(value.split(/[eE]/)[0]);
+
+interface TaskDraft {
+  description?: string;
+  versionId?: string | null;
+  group?: TaskGroup;
+  jira?: string | null;
+  slots?: Record<string, SlotDraft>;
+}
+
+function slotBody(slot: SlotEffort, draft: SlotDraft) {
+  const manual = draft.manualOverride === undefined ? slot.manualOverride : draft.manualOverride;
+  return {
+    enteredDays: decimal(draft.enteredDays ?? slot.enteredDays) || '0',
+    manualOverride: manual === null ? null : decimal(manual),
+  };
+}
+
+function DeliveryOptions({ project }: { project: Project }) {
+  return <>
+    <option value="">Общие работы</option>
+    {project.versions.map((version) =>
+      <option key={version.id} value={version.id}>{version.name}{version.archived && ' (в архиве)'}</option>)}
+  </>;
+}
+
+function TaskRow({ row, project, draft, change, clear, disabled, filter, save, focusOnMount }: {
+  row: EffortRow & { taskId: string; group: TaskGroup };
+  project: Project; draft: TaskDraft; change: (value: TaskDraft) => void; clear: () => void;
+  disabled: boolean; filter: string; save: Save; focusOnMount: boolean;
+}) {
+  const path = '/tasks/' + row.taskId;
+  const form = 'task-' + row.taskId;
+  const [expanded, setExpanded] = useState(false);
+  const [detailWork, setDetailWork] = useState('');
+  const [error, setError] = useState<{ slot: string; field: 'entered' | 'manual' }>();
+  const descriptionInput = useRef<HTMLInputElement>(null);
+  const dirty = Object.keys(draft).length > 0;
+  const name = row.description.trim() || 'Без названия';
+  const changeSlot = (id: string, value: SlotDraft) =>
+    change({ ...draft, slots: { ...draft.slots, [id]: { ...draft.slots?.[id], ...value } } });
+
+  useEffect(() => {
+    if (focusOnMount) descriptionInput.current?.focus();
+  }, [focusOnMount]);
+
+  useEffect(() => {
+    if (error && expanded) {
+      const field = document.getElementById(form + '-' + error.field + '-' + error.slot);
+      const details = field?.closest('details');
+      if (details) details.open = true;
+      (field ?? document.getElementById(form + '-error'))?.focus();
+    } else if (expanded && detailWork) {
+      document.getElementById(form + '-' + detailWork)?.querySelector('summary')?.focus();
+    }
+  }, [detailWork, error, expanded, form]);
+
+  async function submit() {
+    setError(undefined);
+    const { slots: changes, ...fields } = draft;
+    const edits: Record<string, ReturnType<typeof slotBody>> = {};
+    for (const slot of row.slots) {
+      const current = changes?.[slot.slotId];
+      if (!current) continue;
+      const invalid = (value: string | null | undefined) => value && !validDays.test(value.trim());
+      const field = invalid(current.enteredDays) ? 'entered' : invalid(current.manualOverride) ? 'manual' : undefined;
+      if (field) {
+        setExpanded(true);
+        setDetailWork(slot.workTypeId);
+        setError({ slot: slot.slotId, field });
+        return;
+      }
+      edits[slot.slotId] = slotBody(slot, current);
+    }
+    if (dirty && await save(path, 'PATCH', { ...fields, ...(changes && { slots: edits }) })) clear();
+  }
+
+  async function auto(slot: SlotEffort) {
+    const changes = { ...draft.slots, [slot.slotId]: { ...draft.slots?.[slot.slotId], manualOverride: null } };
+    change({ ...draft, slots: changes });
+    if (await save(path, 'PATCH', { slots: { [slot.slotId]: slotBody(slot, { manualOverride: null }) } })) {
+      const remaining = { ...draft.slots };
+      const entered = remaining[slot.slotId]?.enteredDays;
+      if (entered === undefined) delete remaining[slot.slotId];
+      else remaining[slot.slotId] = { enteredDays: entered };
+      const { slots: _slots, ...fields } = draft;
+      if (Object.keys(remaining).length) change({ ...fields, slots: remaining });
+      else if (Object.keys(fields).length) change(fields);
+      else clear();
+    }
+  }
+
+  function compact(work: 'backend' | 'frontend') {
+    const positions = row.slots.filter((slot) => slot.workTypeId === work);
+    const filled = positions.filter((slot) => {
+      const input = draft.slots?.[slot.slotId];
+      const override = input?.manualOverride === undefined ? slot.manualOverride : input.manualOverride;
+      return nonzero(input?.enteredDays ?? slot.enteredDays) || override !== null;
+    });
+    const selected = filled[0] ?? positions.find((slot) => slot.enabled) ?? positions[0];
+    if (filled.length > 1 || (selected.manualOverride !== null && draft.slots?.[selected.slotId]?.manualOverride !== null)) {
+      return <button type="button" onClick={() => {
+        setExpanded(true);
+        setDetailWork(work);
+        setError(undefined);
+        const details = document.getElementById(form + '-' + work) as HTMLDetailsElement | null;
+        if (details) {
+          details.open = true;
+          details.querySelector('summary')?.focus();
+        }
+      }}
+        aria-label={'Изменить разбивку ' + work + ' · ' + name}>
+        {formatDays(row.totals.byWorkType[work] ?? '0')} · Разбивка
+      </button>;
+    }
+    const profile = project.settings.slots.find((slot) => slot.slotId === selected.slotId)?.profileId;
+    return <label className="compact-effort">
+      <input aria-label={(work === 'backend' ? 'Backend' : 'Frontend') + ' · ' + name} form={form}
+        inputMode="decimal" pattern={daysPattern} title={profile}
+        disabled={disabled} value={draft.slots?.[selected.slotId]?.enteredDays ?? selected.enteredDays}
+        onChange={(event) => changeSlot(selected.slotId, { enteredDays: event.target.value })} />
+      <span className="subtle" title={profile}>{profile}</span>
+    </label>;
+  }
+
+  return <>
+    <tr>
+      <td className="task-description">
+        <form id={form} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }} />
+        <input aria-label={'Описание задачи · ' + name} ref={descriptionInput} form={form} maxLength={4000}
+          placeholder="Опишите задачу" value={draft.description ?? row.description} disabled={disabled}
+          onChange={(event) => change({ ...draft, description: event.target.value })} />
+        {(dirty || row.jira) && <span className="subtle">{[row.jira, dirty && 'Черновик'].filter(Boolean).join(' · ')}</span>}
+      </td>
+      <td><select aria-label={'Поставка · ' + name} disabled={disabled}
+        value={(draft.versionId === undefined ? row.versionId : draft.versionId) ?? ''}
+        onChange={(event) => change({ ...draft, versionId: event.target.value || null })}>
+        <DeliveryOptions project={project} />
+      </select></td>
+      <td>{compact('backend')}</td>
+      <td>{compact('frontend')}</td>
+      <td className="effort-number">{formatDays(row.totals.days)}</td>
+      <td className="task-actions">
+        <button form={form} className={dirty ? 'primary' : undefined} disabled={disabled || !dirty}>Сохранить</button>
+        <button type="button" aria-expanded={expanded} aria-controls={form + '-details'}
+          onClick={() => { setExpanded(!expanded); setDetailWork(''); setError(undefined); }}>
+          {expanded ? 'Свернуть' : 'Детали'}
+        </button>
+      </td>
+    </tr>
+    {expanded && <tr><td colSpan={6} id={form + '-details'} className="task-details">
+      <div className="task-controls">
+        <label>Группа
+            <select aria-label="Группа" value={draft.group ?? row.group} disabled={disabled}
+            onChange={(event) => change({ ...draft, group: event.target.value as TaskGroup })}>
+            {Object.entries(groups).filter(([id]) => id !== 'reserve').map(([id, label]) =>
+              <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        <label>Jira
+          <input maxLength={200} disabled={disabled} value={(draft.jira === undefined ? row.jira : draft.jira) ?? ''}
+            onChange={(event) => change({ ...draft, jira: event.target.value || null })} />
+        </label>
+        <button type="button" disabled={disabled} onClick={() => save(path + '/move', 'POST', { direction: 'up' })}>Выше</button>
+        <button type="button" disabled={disabled} onClick={() => save(path + '/move', 'POST', { direction: 'down' })}>Ниже</button>
+        <button type="button" disabled={disabled} onClick={() => save(path + '/duplicate', 'POST', {})}>Копировать</button>
+        <button type="button" disabled={disabled} onClick={() => {
+          const filled = row.description.trim() || row.jira || dirty ||
+            row.slots.some((slot) => nonzero(slot.enteredDays) || slot.manualOverride !== null);
+          if (!filled || confirm('Удалить задачу «' + name + '»?')) void save(path, 'DELETE', {}).then((ok) => { if (ok) clear(); });
+        }}>Удалить</button>
+      </div>
+      {error && <p className="error" role="alert" tabIndex={-1} id={form + '-error'}>
+        Введите неотрицательное число для позиции {error.slot}.
+      </p>}
+      <TaskEffortDetails row={row} project={project} filter={filter} openWork={detailWork}
+        form={form} disabled={disabled} drafts={draft.slots} onChange={changeSlot} onAuto={(slot) => void auto(slot)} />
+    </td></tr>}
+  </>;
+}
+
+export function EstimateEditor({ project, disabled, save, versionId, onAreaChange }: {
+  project: Project; disabled: boolean; save: Save; versionId: string; onAreaChange: () => void;
+}) {
+  const [scope, setScope] = useState<Scope>(() => {
+    const query = new URLSearchParams(location.search);
+    const value = query.get('scope');
+    return value === 'project' || value === 'version_with_shared' || value === 'version_only'
+      ? value : query.has('version') ? 'version_with_shared' : 'project';
+  });
+  const [data, setData] = useState<{ key: string; estimate: Estimate }>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const [includeExtras, setIncludeExtras] = useState<boolean>();
+  const [filter, setFilter] = useState('');
+  const [manualOnly, setManualOnly] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, TaskDraft>>({});
+  const [reserveDraft, setReserveDraft] = useState<string>();
+  const waitingForTask = useRef<{ group: TaskGroup; previous: Set<string | null> } | null>(null);
+  const [focusTask, setFocusTask] = useState<string>();
+  const key = scope + ':' + versionId;
+  const estimate = data?.key === key ? data.estimate : undefined;
+  const current = estimate?.revision === project.revision;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    const params = new URLSearchParams({ scope });
+    if (scope !== 'project' && versionId) params.set('versionId', versionId);
+    if (includeExtras !== undefined) params.set('includeExtrasInSchedule', String(includeExtras));
+    api<Estimate>('/' + project.id + '/estimate?' + params, 'GET', undefined, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        const waiting = waitingForTask.current;
+        if (waiting && result.revision >= project.revision) {
+          const added = result.rows.find((row) => row.group === waiting.group && !waiting.previous.has(row.taskId));
+          if (added?.taskId) {
+            setFocusTask(added.taskId);
+            waitingForTask.current = null;
+          }
+        }
+        setData({ key, estimate: result });
+      })
+      .catch(() => { if (!controller.signal.aborted) setError('Не удалось загрузить расчёт.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [project.id, project.revision, scope, versionId, includeExtras, key, retry]);
+
+  function setArea(nextScope: Scope, nextVersion: string) {
+    const params = new URLSearchParams(location.search);
+    params.set('scope', nextScope);
+    if (nextVersion) params.set('version', nextVersion);
+    else params.delete('version');
+    history.replaceState(null, '', location.pathname + '?' + params);
+    setScope(nextScope);
+    onAreaChange();
+    setIncludeExtras(undefined);
+  }
+
+  async function add(group: TaskGroup) {
+    waitingForTask.current = { group, previous: new Set(estimate?.rows.map((row) => row.taskId)) };
+    setFilter('');
+    setManualOnly(false);
+    setFocusTask(undefined);
+    if (!await save('/tasks', 'POST', { group, versionId: scope === 'project' ? null : versionId || null })) {
+      waitingForTask.current = null;
+    }
+  }
+
+  function clearDraft(id: string) {
+    setDrafts((existing) => {
+      const next = { ...existing };
+      delete next[id];
+      return next;
+    });
+  }
+
+  const visible = estimate?.rows.filter((row) => {
+    if (row.group === 'reserve' || (row.taskId && drafts[row.taskId])) return true;
+    if (manualOnly && !row.slots.some((slot) => slot.manualOverride !== null)) return false;
+    return !filter || row.slots.some((slot) => slot.workTypeId === filter &&
+      (nonzero(slot.effectiveDays) || nonzero(slot.enteredDays) || slot.manualOverride !== null));
+  }) ?? [];
+  const editDisabled = disabled || loading || !estimate || estimate.revision < project.revision;
+
+  return <section className="panel estimate-panel">
+    <h2>Оценка</h2>
+    <div className="estimate-filters">
+      <label>Область оценки
+        <select aria-label="Область оценки" value={scope} onChange={(event) => setArea(event.target.value as Scope, versionId)}>
+          {Object.entries(scopes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
+      <label>Поставка
+        <select aria-label="Поставка" value={versionId}
+          onChange={(event) => setArea(scope === 'project' ? 'version_with_shared' : scope, event.target.value)}>
+          <DeliveryOptions project={project} />
+        </select>
+      </label>
+      <label>Вид работы
+        <select aria-label="Вид работы" value={filter} onChange={(event) => setFilter(event.target.value)}>
+          <option value="">Все виды</option>
+          {Object.entries(project.workTypes).map(([id, work]) => <option key={id} value={id}>{work.label}</option>)}
+        </select>
+      </label>
+      <label className="check"><input type="checkbox" checked={manualOnly}
+        onChange={(event) => setManualOnly(event.target.checked)} /> С ручной заменой</label>
+    </div>
+    {loading && <p role="status" className="meta">Обновляем расчёт…</p>}
+    {error && <p role="alert" className="error">{error} <button onClick={() => setRetry(retry + 1)}>Повторить</button></p>}
+    {!loading && estimate && !current && estimate.revision > project.revision &&
+      <p className="meta">Расчёт обновлён в другой вкладке. При сохранении будет проверена ревизия проекта.</p>}
+    {estimate && <div className="estimate-totals" aria-label="Итоги трудоёмкости">
+      <div><span>Весь проект</span><strong>{formatDays(estimate.projectTotals.days)} чел.-дн.</strong></div>
+      {scope !== 'project' && <div>
+        <span>{scopes[scope]} · {project.versions.find((version) => version.id === versionId)?.name ?? 'Общие работы'}</span>
+        <strong>{formatDays(estimate.totals.days)} чел.-дн.</strong>
+      </div>}
+      <div><span>Объём для плана · {scopes[scope]}</span>
+        <strong>{formatDays(estimate.scheduleTotals.days)} чел.-дн.</strong>
+        <label className="check"><input type="checkbox" checked={includeExtras ?? estimate.includeExtrasInSchedule}
+          onChange={(event) => setIncludeExtras(event.target.checked)} /> Включить допработы в объём плана</label>
+      </div>
+      <details className="direction-totals">
+        <summary>Итоги области по видам работ</summary>
+        <dl>{Object.entries(project.workTypes).map(([id, work]) =>
+          <Fragment key={id}><dt>{work.label}</dt><dd>{formatDays(estimate.totals.byWorkType[id] ?? '0')} чел.-дн.</dd></Fragment>)}</dl>
+      </details>
+    </div>}
+    {scope === 'project' && estimate && !estimate.rows.some((row) => row.taskId) &&
+      <p className="meta">В оценке пока нет задач.</p>}
+    <div className="table-scroll"><table className="estimate-table">
+      <thead><tr><th>Описание</th><th>Поставка</th><th>Backend, чел.-дн.</th><th>Frontend, чел.-дн.</th>
+        <th>Итого, чел.-дн.</th><th>Действия</th></tr></thead>
+      {(Object.entries(groups) as [keyof typeof groups, string][]).map(([group, label]) =>
+        <tbody key={group}>
+          <tr className="task-group"><th colSpan={6} scope="rowgroup">
+            <div className="section-heading">{label}
+              {group !== 'reserve' && <button type="button" disabled={editDisabled} onClick={() => void add(group)}>Добавить задачу</button>}
+            </div>
+          </th></tr>
+          {visible.filter((row) => row.group === group).map((row) => {
+            if (row.taskId && row.group !== 'reserve') {
+              const id = row.taskId;
+              return <TaskRow key={id} row={{ ...row, taskId: id, group: row.group }} project={project}
+                draft={drafts[id] ?? {}} disabled={editDisabled} filter={filter} save={save} focusOnMount={focusTask === id}
+                change={(value) => setDrafts((existing) => ({ ...existing, [id]: value }))} clear={() => clearDraft(id)} />;
+            }
+            return <tr key="reserve"><td colSpan={6}><details>
+              <summary>{formatDays(row.totals.days)} чел.-дн. · Расчёт резерва</summary>
+              <TaskEffortDetails row={row} project={project} filter={filter} />
+            </details></td></tr>;
+          })}
+          {estimate && !visible.some((row) => row.group === group) &&
+            <tr><td className="meta" colSpan={6}>{group === 'reserve' ? 'Резерв вне выбранной области.' : 'Нет задач в этой выборке.'}</td></tr>}
+          {estimate && group === 'reserve' && <tr><td colSpan={6}>
+            <form className="inline-form reserve-delivery" onSubmit={async (event) => {
+              event.preventDefault();
+              if (reserveDraft !== undefined &&
+                await save('/settings', 'PATCH', { reserveVersionId: reserveDraft || null })) setReserveDraft(undefined);
+            }}>
+              <label>Поставка резерва
+                <select aria-label="Поставка резерва" disabled={editDisabled}
+                  value={reserveDraft ?? project.settings.reserveVersionId ?? ''}
+                  onChange={(event) => setReserveDraft(event.target.value)}><DeliveryOptions project={project} /></select>
+              </label>
+              {reserveDraft !== undefined && <>
+                <button disabled={editDisabled}>Сохранить поставку</button>
+                <span className="subtle">Сохранено в «{project.versions.find((item) =>
+                  item.id === project.settings.reserveVersionId)?.name ?? 'Общие работы'}»</span>
+              </>}
+            </form>
+          </td></tr>}
+        </tbody>)}
+    </table></div>
+  </section>;
+}

@@ -63,6 +63,56 @@ export interface Project extends ProjectSummary {
   versionLabels: string[];
 }
 
+export type Scope = 'project' | 'version_with_shared' | 'version_only';
+export type TaskGroup = 'preliminary' | 'functional' | 'extra';
+
+interface RuleReference {
+  modelVersion: string;
+  ruleId: string;
+  jsonPointer: string;
+}
+
+export interface SlotEffort {
+  slotId: string;
+  workTypeId: string;
+  rule: RuleReference;
+  acceptanceRule: RuleReference;
+  basis: string | null;
+  basisDays: string | null;
+  coefficient: string | null;
+  enabled: boolean;
+  divisor: number | null;
+  enteredDays: string;
+  manualOverride: string | null;
+  calculatedDays: string;
+  effectiveDays: string;
+}
+
+interface Totals {
+  days: string;
+  byWorkType: Record<string, string>;
+}
+
+export interface EffortRow {
+  taskId: string | null;
+  versionId: string | null;
+  group: TaskGroup | 'reserve';
+  position: number;
+  description: string;
+  jira: string | null;
+  slots: SlotEffort[];
+  totals: Totals;
+}
+
+export interface Estimate {
+  revision: number;
+  rows: EffortRow[];
+  totals: Totals;
+  projectTotals: Totals;
+  scheduleTotals: Totals;
+  includeExtrasInSchedule: boolean;
+}
+
 interface ErrorResponse {
   code?: string;
   currentRevision?: number;
@@ -95,3 +145,8 @@ export async function api<T>(path = '', method = 'GET', body?: object, signal?: 
 
 export const projectUrl = (id: string, page = 'estimate') => '/projects/' + id + '/' + page;
 export const decimal = (input: string) => input.trim().replace(',', '.');
+
+const dayFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const formatDays = (value: string) =>
+  // Intl.NumberFormat accepts exact decimal strings. The TypeScript declaration predates that support.
+  dayFormat.format(value as unknown as number);

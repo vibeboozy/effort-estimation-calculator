@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, projectUrl, type Project, type ProjectSummary } from './api';
+import { api, formatDays, projectUrl, type Project, type ProjectSummary } from './api';
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
-const effortFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const priceFormat = new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 2,
 });
@@ -90,7 +89,7 @@ export function ProjectList() {
                 </th>
                 <td>{row.archived ? 'В архиве' : 'Активный'}</td>
                 <td><time dateTime={row.updatedAt}>{dateFormat.format(new Date(row.updatedAt))}</time></td>
-                <td>{row.effortDays === null ? '—' : effortFormat.format(Number(row.effortDays))}</td>
+                <td>{row.effortDays === null ? '—' : formatDays(row.effortDays)}</td>
                 <td>{row.priceWithVat === null ? '—' : priceFormat.format(Number(row.priceWithVat))}
                   <span className="subtle">Маржа {percentFormat.format(Number(row.margins[marginIndex]))}</span>
                 </td>

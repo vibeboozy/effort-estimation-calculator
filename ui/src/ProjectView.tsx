@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, projectUrl, type Delivery, type Project } from './api';
+import { EstimateEditor } from './EstimateEditor';
 import { SettingsEditor } from './SettingsEditor';
 
-type Save = (path: string, method: 'PATCH' | 'POST', body: object, copy?: boolean) => Promise<boolean>;
+export type Save = (path: string, method: 'PATCH' | 'POST' | 'DELETE', body: object, copy?: boolean) => Promise<boolean>;
 
 function NameForm({ label, saved, action, disabled, save, suggestions }: {
   label: string; saved?: string; action: string; disabled: boolean;
@@ -53,8 +54,10 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<number>();
-  const [versionId, setVersionId] = useState(new URLSearchParams(location.search).get('version') ?? '');
+  const [search, setSearch] = useState(location.search);
+  const versionId = new URLSearchParams(search).get('version') ?? '';
   const feedback = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,7 +77,8 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
 
   const disabled = busy || conflict !== undefined;
   const save: Save = async (path, method, body, copy = false) => {
-    if (disabled) return false;
+    if (disabled || saving.current) return false;
+    saving.current = true;
     setError('');
     setStatus('Сохраняем…');
     setBusy(true);
@@ -96,6 +100,7 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
       }
       return false;
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -115,7 +120,7 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
   };
 
   const selectedVersion = project.versions.find((version) => version.id === versionId);
-  const suffix = selectedVersion ? '?version=' + selectedVersion.id : '';
+  const suffix = search;
 
   return <>
     <a className="back" href="/">← Проекты</a>
@@ -143,25 +148,8 @@ export function ProjectView({ id, page }: { id: string; page: 'estimate' | 'sett
       {error && <p className="error" role="alert">{error}</p>}
       <p className="save-status" role="status">{status}</p>
     </div>
-    {page === 'estimate' ? <section className="panel">
-      <div className="section-heading">
-        <h2>Оценка</h2>
-        <label>Область оценки
-          <select value={selectedVersion?.id ?? ''} onChange={(event) => {
-            const value = event.target.value;
-            setVersionId(value);
-            history.replaceState(null, '', projectUrl(id) + (value ? '?version=' + value : ''));
-          }}>
-            <option value="">Весь проект</option>
-            {project.versions.filter((version) => !version.archived || version.id === versionId).map((version) =>
-              <option key={version.id} value={version.id}>{version.name}{version.archived && ' (в архиве)'}</option>)}
-          </select>
-        </label>
-      </div>
-      <div className="empty">
-        {project.effortDays === '0' ? 'В оценке пока нет задач.' : 'Сводка по задачам появится после подключения расчёта.'}
-      </div>
-    </section> : <div className="stack">
+    {page === 'estimate' ? <EstimateEditor project={project} disabled={disabled} save={save}
+      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} /> : <div className="stack">
       <section className="panel">
         <h2>Проект</h2>
         <NameForm label="Название проекта" saved={project.name} action="Переименовать проект" disabled={disabled}

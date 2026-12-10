@@ -1,12 +1,14 @@
 # ANCHOR: api
 # PURPOSE: Публикует контракты FastAPI под /api/v1 и управляет транзакциями запросов.
-# DEPENDENCIES: projects — операции с проектами и проверка ревизии.
+# DEPENDENCIES: projects, estimation/tasks.py, effort, scope.
 # CRITICAL [SEC-02, SEC-04]: Проверять принадлежность дочерних сущностей проекту
 #   и возвращать HTTP 409 при устаревшей ревизии.
 
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date
+from decimal import localcontext
 from pathlib import Path
 from uuid import UUID
 
@@ -18,7 +20,8 @@ from psycopg.errors import DataError
 from psycopg.rows import dict_row
 from sqlalchemy.engine import make_url
 
-from . import projects
+from . import projects, tasks
+from .effort import CALCULATION_CONTEXT, EffortRow, calculate_task
 from .project_models import (
     AddDelivery,
     CreateProject,
@@ -28,7 +31,12 @@ from .project_models import (
     ProjectDetail,
     ProjectSummary,
     RevisionConflictResponse,
+    RevisionCommand,
 )
+from .scope import Estimate, calculate_estimate
+from .snapshot import ProjectSnapshot
+from .task_models import CreateTask, EditOverride, EditTask, MoveTask, OverrideResult
+from .types import Scope
 
 
 @contextmanager
@@ -44,6 +52,20 @@ def database(*, read_only: bool = False) -> Iterator[Connection]:
 def updated_project(db: Connection, project_id: UUID) -> ProjectDetail:
     projects.advance_revision(db, project_id)
     return projects.get_project(db, project_id)
+
+
+def estimate_snapshot(db: Connection, project: ProjectSummary) -> ProjectSnapshot:
+    return ProjectSnapshot(
+        id=project.id, name=project.name, archived=project.archived, revision=project.revision,
+        model_version=project.model_version,
+        settings=projects.get_settings(db, project.id), tasks=tasks.read_tasks(db, project.id),
+    )
+
+
+def task_effort(db: Connection, project_id: UUID, task_id: UUID, model_version: str) -> EffortRow:
+    task, = tasks.read_tasks(db, project_id, task_id)
+    with localcontext(CALCULATION_CONTEXT):
+        return calculate_task(task, projects.get_settings(db, project_id), projects.catalog_for_version(model_version))
 
 
 app = FastAPI(title="Калькулятор оценки трудоёмкости")
@@ -75,7 +97,15 @@ async def data_error(request, error: DataError) -> JSONResponse:
 @router.get("")
 def list_projects(q: str = Query(default="", max_length=200), archived: bool = False) -> list[ProjectSummary]:
     with database(read_only=True) as db:
-        return projects.list_projects(db, q, archived)
+        items = projects.list_projects(db, q, archived)
+        calculation_date = date.today()
+        for index, item in enumerate(items):
+            if item.effort_days is None:
+                catalog = projects.catalog_for_version(item.model_version)
+                estimate = calculate_estimate(estimate_snapshot(db, item), catalog,
+                                              Scope.PROJECT, None, calculation_date, True)
+                items[index] = item.model_copy(update={"effort_days": estimate.totals.days})
+        return items
 
 
 @router.post("", status_code=201)
@@ -127,6 +157,94 @@ def edit_settings(project_id: UUID, body: EditSettings) -> ProjectDetail:
         projects.lock_project(db, project_id, body.expected_revision)
         projects.edit_settings(db, project_id, body)
         return updated_project(db, project_id)
+
+
+@router.get("/{project_id}/estimate")
+def get_estimate(
+    project_id: UUID, scope: Scope = Scope.PROJECT,
+    version_id: UUID | None = Query(default=None, alias="versionId"),
+    calculation_date: date | None = Query(default=None, alias="date"),
+    include_extras: bool | None = Query(default=None, alias="includeExtrasInSchedule"),
+) -> Estimate:
+    with database(read_only=True) as db:
+        project = projects.get_project(db, project_id)
+        projects.require_version(db, project_id, version_id)
+        catalog = projects.catalog_for_version(project.model_version)
+        selected_version = None if scope == Scope.PROJECT else version_id
+        if include_extras is None:
+            plan = db.execute("""
+                SELECT include_extras_in_schedule FROM team_plans
+                WHERE project_id = %s AND scope = %s AND version_id IS NOT DISTINCT FROM %s
+            """, (project_id, scope, selected_version)).fetchone()
+            include_extras = plan["include_extras_in_schedule"] if plan else catalog.scopes[scope].include_extras_in_schedule
+        snapshot = ProjectSnapshot(
+            id=project.id, name=project.name, archived=project.archived, revision=project.revision,
+            model_version=project.model_version, versions=project.versions,
+            settings=project.settings, tasks=tasks.read_tasks(db, project_id),
+        )
+        return calculate_estimate(snapshot, catalog, scope, selected_version, calculation_date or date.today(),
+                                  include_extras)
+
+
+@router.get("/{project_id}/tasks/{task_id}")
+def get_task(project_id: UUID, task_id: UUID) -> EffortRow:
+    with database(read_only=True) as db:
+        project = projects.get_project(db, project_id)
+        return task_effort(db, project_id, task_id, project.model_version)
+
+
+@router.post("/{project_id}/tasks", status_code=201, responses=conflict_response)
+def create_task(project_id: UUID, body: CreateTask) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        tasks.create_task(db, project_id, body)
+        return updated_project(db, project_id)
+
+
+@router.patch("/{project_id}/tasks/{task_id}", responses=conflict_response)
+def edit_task(project_id: UUID, task_id: UUID, body: EditTask) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        tasks.edit_task(db, project_id, task_id, body)
+        return updated_project(db, project_id)
+
+
+@router.delete("/{project_id}/tasks/{task_id}", responses=conflict_response)
+def delete_task(project_id: UUID, task_id: UUID, body: RevisionCommand) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        tasks.delete_task(db, project_id, task_id)
+        return updated_project(db, project_id)
+
+
+@router.post("/{project_id}/tasks/{task_id}/duplicate", status_code=201, responses=conflict_response)
+def copy_task(project_id: UUID, task_id: UUID, body: RevisionCommand) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        tasks.copy_task(db, project_id, task_id)
+        return updated_project(db, project_id)
+
+
+@router.post("/{project_id}/tasks/{task_id}/move", responses=conflict_response)
+def move_task(project_id: UUID, task_id: UUID, body: MoveTask) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        tasks.move_task(db, project_id, task_id, body)
+        return updated_project(db, project_id)
+
+
+@router.patch("/{project_id}/tasks/{task_id}/slots/{slot_id}", responses=conflict_response)
+def edit_override(project_id: UUID, task_id: UUID, slot_id: str, body: EditOverride) -> OverrideResult:
+    with database() as db:
+        project = projects.lock_project(db, project_id, body.expected_revision)
+        tasks.edit_override(db, project_id, task_id, slot_id, body)
+        row = task_effort(db, project_id, task_id, project["model_version"])
+        slot = next(item for item in row.slots if item.slot_id == slot_id)
+        projects.advance_revision(db, project_id)
+        return OverrideResult(
+            revision=project["revision"] + 1, slot_id=slot_id, manual_override=slot.manual_override,
+            calculated_days=slot.calculated_days, effective_days=slot.effective_days,
+        )
 
 
 app.include_router(router)

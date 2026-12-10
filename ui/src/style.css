@@ -85,6 +85,38 @@ details[open] summary { margin-bottom: 1rem; }
 .slot .check { flex: 0 auto; }
 .weekdays { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: 1rem; }
 .form-actions { justify-content: flex-start; margin-top: 1rem; }
+.estimate-filters, .task-controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.estimate-filters > label { max-width: 20rem; }
+.estimate-totals { display: flex; flex-wrap: wrap; gap: .85rem 1.8rem; padding: 1rem 0; }
+.estimate-totals > div { display: grid; align-content: start; gap: .25rem; }
+.estimate-totals strong { font-size: 1.2rem; }
+.estimate-totals label { font-weight: 400; }
+.direction-totals { flex-basis: 100%; }
+.direction-totals dl { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: .4rem 1rem; max-width: 40rem; }
+.direction-totals dd { margin: 0; text-align: right; }
+.estimate-table { min-width: 52rem; table-layout: fixed; }
+.estimate-table thead th:first-child { width: 23%; }
+.estimate-table thead th:nth-child(2) { width: 17%; }
+.estimate-table thead th:nth-child(5) { width: 11%; }
+.estimate-table thead th:last-child { width: 21%; }
+.estimate-table td { vertical-align: top; }
+.estimate-table td > input, .estimate-table td > select { width: 100%; }
+.task-group { background: #e7f2ef; }
+.task-group button { min-height: 2rem; padding-block: .3rem; }
+.task-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.compact-effort { min-width: 0; }
+.compact-effort .subtle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effort-number { font-weight: 700; font-variant-numeric: tabular-nums; }
+.task-details { background: #f9fbfa; }
+.effort-breakdown { padding: .6rem 0; }
+.work-details { border-bottom: 1px solid var(--line); padding: .5rem 0; }
+.work-details summary { font-size: .95rem; }
+.slot-table { table-layout: fixed; }
+.slot-table td, .slot-table th { overflow-wrap: anywhere; }
+.slot-table th:first-child { width: 29%; }
+.slot-table th:nth-child(2) { width: 34%; }
+.slot-table td label + label, .slot-table td button { margin-top: .35rem; }
+.reserve-delivery label { max-width: 18rem; }
 @media (max-width: 40rem) {
   main { width: calc(100% - 1.5rem); margin-top: 1rem; }
   .panel { padding: .8rem; }

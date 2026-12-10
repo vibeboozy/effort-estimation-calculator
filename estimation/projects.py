@@ -125,8 +125,8 @@ def get_project(db: Connection, project_id: UUID) -> ProjectDetail:
 
 def create_project(db: Connection, name: str) -> UUID:
     catalog = catalog_for_version(MODEL_VERSION)
-    settings = SettingsSnapshot.from_catalog(catalog)
     project_id, version_id = uuid4(), uuid4()
+    settings = SettingsSnapshot.from_catalog(catalog, reserve_version_id=version_id)
     start_date = date.today()
     db.execute("INSERT INTO projects (id, name, model_version) VALUES (%s, %s, %s)",
                (project_id, name, catalog.model_version))
@@ -134,9 +134,10 @@ def create_project(db: Connection, name: str) -> UUID:
                (version_id, project_id, "Версия №1"))
     db.execute("""
         INSERT INTO project_settings
-            (project_id, margin_1, margin_2, vat_project_labor, vat_expenses, vat_version, working_weekdays)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
-    """, (project_id, *settings.margins, settings.vat_project_labor, settings.vat_expenses,
+            (project_id, reserve_version_id, margin_1, margin_2, vat_project_labor,
+             vat_expenses, vat_version, working_weekdays)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+    """, (project_id, settings.reserve_version_id, *settings.margins, settings.vat_project_labor, settings.vat_expenses,
           settings.vat_version, list(settings.working_weekdays)))
     with db.cursor() as cursor:
         cursor.executemany("""
@@ -228,11 +229,15 @@ def edit_delivery(db: Connection, project_id: UUID, version_id: UUID, changes: E
         raise NotFound("version")
 
 
-def edit_settings(db: Connection, project_id: UUID, changes: EditSettings) -> None:
-    if changes.reserve_version_id is not None and db.execute("""
+def require_version(db: Connection, project_id: UUID, version_id: UUID | None) -> None:
+    if version_id is not None and db.execute("""
         SELECT 1 FROM delivery_versions WHERE project_id = %s AND id = %s
-    """, (project_id, changes.reserve_version_id)).fetchone() is None:
+    """, (project_id, version_id)).fetchone() is None:
         raise NotFound("version")
+
+
+def edit_settings(db: Connection, project_id: UUID, changes: EditSettings) -> None:
+    require_version(db, project_id, changes.reserve_version_id)
     db.execute("""
         UPDATE project_settings
         SET reserve_version_id = CASE WHEN %s THEN %s ELSE reserve_version_id END,
