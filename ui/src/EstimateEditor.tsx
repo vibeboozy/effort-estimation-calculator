@@ -196,6 +196,7 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
   const [manualOnly, setManualOnly] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, TaskDraft>>({});
   const [reserveDraft, setReserveDraft] = useState<string>();
+  const [workDraft, setWorkDraft] = useState(() => new URLSearchParams(location.search).get('work')?.slice(0, 4000));
   const waitingForTask = useRef<{ group: TaskGroup; previous: Set<string | null> } | null>(null);
   const [focusTask, setFocusTask] = useState<string>();
   const key = scope + ':' + versionId;
@@ -234,14 +235,26 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
     setIncludeExtras(undefined);
   }
 
-  async function add(group: TaskGroup) {
+  async function add(group: TaskGroup, description = '') {
     waitingForTask.current = { group, previous: new Set(estimate?.rows.map((row) => row.taskId)) };
     setFilter('');
     setManualOnly(false);
     setFocusTask(undefined);
-    if (!await save('/tasks', 'POST', { group, versionId: scope === 'project' ? null : versionId || null })) {
+    const saved = await save('/tasks', 'POST', { group, description,
+      versionId: scope === 'project' ? null : versionId || null });
+    if (!saved) {
       waitingForTask.current = null;
     }
+    return saved;
+  }
+
+  function clearWorkDraft() {
+    const url = new URL(location.href);
+    url.searchParams.delete('work');
+    url.hash = '';
+    history.replaceState(null, '', url.pathname + url.search);
+    setWorkDraft(undefined);
+    onAreaChange();
   }
 
   function clearDraft(id: string) {
@@ -316,12 +329,25 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
       <thead><tr><th>Описание</th><th>Поставка</th><th>Backend, чел.-дн.</th><th>Frontend, чел.-дн.</th>
         <th>Итого, чел.-дн.</th><th>Действия</th></tr></thead>
       {(Object.entries(groups) as [keyof typeof groups, string][]).map(([group, label]) =>
-        <tbody key={group}>
+        <tbody key={group} id={group === 'extra' ? 'extra-work' : undefined}>
           <tr className="task-group"><th colSpan={6} scope="rowgroup">
             <div className="section-heading">{label}
               {group !== 'reserve' && <button type="button" disabled={editDisabled} onClick={() => void add(group)}>Добавить задачу</button>}
             </div>
           </th></tr>
+          {group === 'extra' && workDraft !== undefined && <tr><td colSpan={6}>
+            <form className="inline-form" onSubmit={async (event) => {
+              event.preventDefault();
+              if (workDraft.trim() && await add('extra', workDraft.trim())) clearWorkDraft();
+            }}>
+              <label>Описание дополнительной работы
+                <input autoFocus value={workDraft} required maxLength={4000}
+                  onChange={(event) => setWorkDraft(event.target.value)} />
+              </label>
+              <button className="primary" disabled={editDisabled || !workDraft.trim()}>Добавить работу</button>
+              <button type="button" disabled={disabled} onClick={clearWorkDraft}>Отмена</button>
+            </form>
+          </td></tr>}
           {visible.filter((row) => row.group === group).map((row) => {
             if (row.taskId && row.group !== 'reserve') {
               const id = row.taskId;

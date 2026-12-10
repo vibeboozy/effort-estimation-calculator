@@ -1,6 +1,6 @@
 # ANCHOR: api
 # PURPOSE: Публикует контракты FastAPI под /api/v1 и управляет транзакциями запросов.
-# DEPENDENCIES: projects, estimation/tasks.py, effort, scope, plan, forecast, budget.
+# DEPENDENCIES: projects, estimation/tasks.py, effort, scope, plan, forecast, budget, checklist.
 # CRITICAL [SEC-02, SEC-04]: Проверять принадлежность дочерних сущностей проекту
 #   и возвращать HTTP 409 при устаревшей ревизии.
 
@@ -20,7 +20,7 @@ from psycopg.errors import DataError
 from psycopg.rows import dict_row
 from sqlalchemy.engine import make_url
 
-from . import projects, tasks
+from . import checklist, projects, tasks
 from .budget import calculate_budget
 from .effort import CALCULATION_CONTEXT, EffortRow, calculate_task
 from .forecast import calculate_forecast
@@ -223,6 +223,22 @@ def list_expenses(project_id: UUID) -> tuple[ExpenseSnapshot, ...]:
         return projects.read_expenses(db, project_id)
 
 
+@router.get("/{project_id}/checklist")
+def get_checklist(project_id: UUID) -> checklist.Checklist:
+    with database(read_only=True) as db:
+        project = projects.get_project(db, project_id)
+        return checklist.read_checklist(db, project_id, project.model_version, project.revision)
+
+
+@router.patch("/{project_id}/checklist/{group_id}/{item_index}", responses=conflict_response)
+def edit_checklist_answer(project_id: UUID, group_id: str, item_index: int,
+                          body: checklist.EditChecklistAnswer) -> ProjectDetail:
+    with database() as db:
+        project = projects.lock_project(db, project_id, body.expected_revision)
+        checklist.edit_answer(db, project_id, project["model_version"], group_id, item_index, body)
+        return updated_project(db, project_id)
+
+
 @router.post("/{project_id}/expenses", status_code=201, responses=conflict_response)
 def create_expense(project_id: UUID, body: CreateExpense) -> ProjectDetail:
     with database() as db:
@@ -340,5 +356,6 @@ if (frontend / "index.html").is_file():
     @app.get("/projects/{project_id}/schedule", include_in_schema=False)
     @app.get("/projects/{project_id}/forecast", include_in_schema=False)
     @app.get("/projects/{project_id}/budget", include_in_schema=False)
+    @app.get("/projects/{project_id}/checklist", include_in_schema=False)
     def project_page(project_id: UUID | None = None) -> FileResponse:
         return FileResponse(frontend / "index.html")

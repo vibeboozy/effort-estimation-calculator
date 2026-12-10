@@ -1,5 +1,6 @@
 from decimal import Decimal
 from unittest.mock import patch
+from urllib.parse import quote
 from uuid import uuid4
 
 from alembic import command
@@ -24,13 +25,13 @@ class EstimateTests(PostgreSQLTestCase):
         self.version = self.project["versions"][0]["id"]
         self.revision = 0
 
-    def request(self, method, path, status, **body):
+    def request(self, method, path, expected_status, **body):
         response = self.client.request(method, path, json=body or None)
-        self.assertEqual(response.status_code, status, response.text)
+        self.assertEqual(response.status_code, expected_status, response.text)
         return response.json()
 
-    def change(self, method, path, status=200, **body):
-        result = self.request(method, self.path + path, status, expectedRevision=self.revision, **body)
+    def change(self, method, path, expected_status=200, **body):
+        result = self.request(method, self.path + path, expected_status, expectedRevision=self.revision, **body)
         self.revision += 1
         self.assertEqual(result["revision"], self.revision)
         return result
@@ -48,6 +49,45 @@ class EstimateTests(PostgreSQLTestCase):
     def coefficients(self, **values):
         self.change("PATCH", "/settings", coefficients={key: values.get(key, "0")
                                                         for key in load_catalog().coefficients})
+
+    def test_checklist_persists_without_changing_estimate(self):
+        self.add("Разработка", {"backend_slot_2": "8"}, versionId=self.version)
+        before = self.estimate()
+        self.assertGreater(Decimal(before["schedule"]["duration"]), 0)
+        self.assertGreater(Decimal(before["budget"]["totals"][0]["gross"]), 0)
+        catalog = load_catalog()
+        group = next(iter(catalog.checklist))
+        path = "/checklist/" + quote(group, safe="") + "/0"
+        initial = self.request("GET", self.path + "/checklist", 200)
+        self.assertEqual(list(initial["groups"]), list(catalog.checklist))
+        self.assertEqual(initial["statuses"], list(catalog.checklist_statuses))
+        self.assertEqual(initial["unreviewed"], sum(map(len, catalog.checklist.values())))
+        item = initial["groups"][group][0]
+        self.assertEqual(item["label"], catalog.checklist[group][0])
+        self.assertIsNone(item["status"])
+        self.assertEqual(item["comment"], "")
+
+        status = "Учтено с ограничениями"
+        comment = "Проверка только в тестовой среде <staging>"
+        self.request("PATCH", self.path + path, 422, expectedRevision=self.revision, status=status, comment="  ")
+        self.request("PATCH", self.path + path, 422, expectedRevision=self.revision, status="Другой", comment=comment)
+        self.request("PATCH", self.path + "/checklist/" + quote(group, safe="") + "/999",
+                     404, expectedRevision=self.revision, status=status, comment=comment)
+        self.assertEqual(self.request("GET", self.path + "/checklist", 200), initial)
+        self.change("PATCH", path, status=status, comment=comment)
+        self.request("PATCH", self.path + path, 409, expectedRevision=self.revision - 1, status=None, comment="")
+        reopened = self.request("GET", self.path + "/checklist", 200)
+        self.assertEqual(reopened["groups"][group][0], {**item, "status": status, "comment": comment})
+        self.assertEqual(reopened["limited"], 1)
+        self.assertEqual(reopened["unreviewed"], initial["unreviewed"] - 1)
+        self.assertEqual(self.estimate(), {**before, "revision": self.revision})
+
+        copy = self.request("POST", self.path + "/duplicate", 201, expectedRevision=self.revision)
+        copied_path = f"/api/v1/projects/{copy['id']}"
+        self.assertEqual(self.request("GET", copied_path + "/checklist", 200), {**reopened, "revision": 0})
+        self.request("PATCH", copied_path + path, 200, expectedRevision=0, status=None, comment="")
+        self.assertEqual(self.request("GET", copied_path + "/checklist", 200), {**initial, "revision": 1})
+        self.assertEqual(self.request("GET", self.path + "/checklist", 200), reopened)
 
     def test_spec_example_with_lead_manual_zero_and_auto(self):
         row = self.add("ТЗ", {"backend_slot_2": "6", "frontend_slot_2": "4"})

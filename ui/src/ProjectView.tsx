@@ -4,9 +4,10 @@ import { EstimateEditor } from './EstimateEditor';
 import { SettingsEditor } from './SettingsEditor';
 import { PlanningView } from './PlanningView';
 import { BudgetView } from './BudgetView';
+import { ChecklistView } from './ChecklistView';
 
 export type Save = (path: string, method: 'PATCH' | 'POST' | 'DELETE', body: object, copy?: boolean) => Promise<boolean>;
-export type ProjectPage = 'estimate' | 'settings' | 'schedule' | 'forecast' | 'budget';
+export type ProjectPage = 'estimate' | 'settings' | 'schedule' | 'forecast' | 'budget' | 'checklist';
 
 function NameForm({ label, saved, action, disabled, save, suggestions }: {
   label: string; saved?: string; action: string; disabled: boolean;
@@ -123,7 +124,9 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
   };
 
   const selectedVersion = project.versions.find((version) => version.id === versionId);
-  const suffix = search;
+  const areaParams = new URLSearchParams(search);
+  areaParams.delete('work');
+  const suffix = areaParams.size ? '?' + areaParams : '';
 
   return <>
     <a className="back" href="/">← Проекты</a>
@@ -141,7 +144,8 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
     </header>
     <nav className="tabs" aria-label="Разделы проекта">
       {([['estimate', 'Оценка'], ['settings', 'Параметры оценки'],
-        ['schedule', 'Команда и сроки'], ['forecast', 'Прогноз'], ['budget', 'Бюджет']] as const).map(([key, label]) =>
+        ['schedule', 'Команда и сроки'], ['forecast', 'Прогноз'], ['budget', 'Бюджет'],
+        ['checklist', 'Чек-лист']] as const).map(([key, label]) =>
         <a key={key} aria-current={page === key ? 'page' : undefined} href={projectUrl(id, key) + suffix}>{label}</a>)}
     </nav>
     <div className="feedback" ref={feedback} tabIndex={-1}>
@@ -173,6 +177,7 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
       <SettingsEditor project={project} disabled={disabled} save={(body) => save('/settings', 'PATCH', body)} />
     </div> : page === 'budget' ? <BudgetView project={project} disabled={disabled} save={save}
       versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} />
+    : page === 'checklist' ? <ChecklistView project={project} disabled={disabled} save={save} />
     : <PlanningView page={page} project={project} disabled={disabled} save={save}
       versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} />}
   </>;

@@ -123,6 +123,12 @@ details[open] summary { margin-bottom: 1rem; }
 .slot-table th:nth-child(2) { width: 34%; }
 .slot-table td label + label, .slot-table td button { margin-top: .35rem; }
 .reserve-delivery label { max-width: 18rem; }
+.checklist-group { border-top: 1px solid var(--line); padding: .8rem 0; }
+.checklist-item { border: 1px solid var(--line); border-radius: .4rem; padding: .8rem; }
+.checklist-item h4 { margin: 0 0 .65rem; }
+.checklist-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .75rem; align-items: start; }
+.checklist-fields textarea { width: 100%; resize: vertical; font: inherit; font-weight: 400; }
+.checklist-item .item-actions { justify-content: flex-start; margin-top: .75rem; }
 @media (max-width: 40rem) {
   main { width: calc(100% - 1.5rem); margin-top: 1rem; }
   .panel { padding: .8rem; }
