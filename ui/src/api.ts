@@ -8,6 +8,7 @@ export interface ProjectSummary {
   margins: [string, string];
   effortDays: string | null;
   priceWithVat: string | null;
+  pricesWithVat: [string | null, string | null];
 }
 
 export interface Delivery {
@@ -113,6 +114,66 @@ export interface Estimate {
   includeExtrasInSchedule: boolean;
   schedule: Schedule;
   forecast: Forecast;
+  budget: Budget;
+}
+
+export interface Price {
+  net: string;
+  vat: string;
+  gross: string;
+}
+
+export interface BudgetArticle {
+  id: 'labor' | 'warranty' | 'sla' | 'expenses';
+  days: string | null;
+  cost: string | null;
+  vatRate: string;
+  included: boolean;
+  prices: [Price | null, Price | null];
+}
+
+interface LaborCost {
+  days: string;
+  cost: string | null;
+}
+
+export interface SlotCost {
+  slotId: string;
+  workTypeId: string;
+  profileId: string;
+  grade: string;
+  hourlyRate: string | null;
+  dailyRate: string | null;
+  labor: LaborCost;
+  warranty: LaborCost;
+  sla: LaborCost;
+}
+
+export interface Expense {
+  id: string;
+  subject: string;
+  owner: string;
+  quantity: string;
+  unitCost: string;
+  comment: string;
+  cost: string;
+}
+
+export interface Budget {
+  hoursPerDay: number;
+  warrantyCoefficient: string;
+  slaCoefficient: string;
+  warrantyYears: number;
+  slaYears: number;
+  margins: [string, string];
+  articles: BudgetArticle[];
+  slots: SlotCost[];
+  expenses: Expense[];
+  missingRateProfiles: string[];
+  laborCost: string | null;
+  totalCost: string | null;
+  totals: [Price | null, Price | null];
+  rules: Record<string, RuleReference>;
 }
 
 export interface Finish {
@@ -192,3 +253,9 @@ const dayFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, max
 export const formatDays = (value: string) =>
   // Intl.NumberFormat accepts exact decimal strings. The TypeScript declaration predates that support.
   dayFormat.format(value as unknown as number);
+
+const moneyFormat = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
+const percentFormat = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 20 });
+export const formatMoney = (value: string | null) =>
+  value === null ? '—' : moneyFormat.format(value as unknown as number);
+export const formatPercent = (value: string) => percentFormat.format(value as unknown as number);

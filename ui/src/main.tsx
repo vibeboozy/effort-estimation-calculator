@@ -1,5 +1,5 @@
 // ANCHOR: ui
-// PURPOSE: Открывает список проектов, оценку, настройки, сроки и прогноз по URL.
+// PURPOSE: Открывает список проектов, оценку, настройки, сроки, прогноз и бюджет по URL.
 // DEPENDENCIES: api — данные проекта, команды сохранения и ревизии.
 // CRITICAL [SEC-04]: При HTTP 409 предложить перечитать проект, сохранив черновик в форме.
 
@@ -8,7 +8,7 @@ import { ProjectList } from './ProjectList';
 import { ProjectView, type ProjectPage } from './ProjectView';
 import './style.css';
 
-const route = /^\/projects\/([\da-f-]+)\/(estimate|settings|schedule|forecast)\/?$/i.exec(location.pathname);
+const route = /^\/projects\/([\da-f-]+)\/(estimate|settings|schedule|forecast|budget)\/?$/i.exec(location.pathname);
 
 createRoot(document.getElementById('root')!).render(<>
   <div className="site-bar">

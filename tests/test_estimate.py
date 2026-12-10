@@ -95,6 +95,11 @@ class EstimateTests(PostgreSQLTestCase):
         self.assertEqual(Decimal(estimate["totals"]["days"]), 19)
         self.assertEqual(Decimal(estimate["scheduleTotals"]["days"]), 14)
         self.assertEqual(Decimal(self.estimate(includeExtrasInSchedule="true")["scheduleTotals"]["days"]), 19)
+        budget = estimate["budget"]
+        slot = next(slot for slot in budget["slots"] if slot["slotId"] == "backend_slot_2")
+        self.assertEqual(Decimal(slot["labor"]["days"]), 19)
+        self.assertEqual(Decimal(budget["articles"][0]["cost"]), 19 * Decimal(slot["dailyRate"]))
+        self.assertEqual(self.estimate(includeExtrasInSchedule="true")["budget"], budget)
 
         self.coefficients(risk=".4", manual_qa=".5", management=".2")
         reserve = next(row for row in self.estimate()["rows"] if row["group"] == "reserve")
@@ -107,6 +112,92 @@ class EstimateTests(PostgreSQLTestCase):
         self.assertEqual(Decimal(management["basisDays"]), 6)
         self.assertEqual(Decimal(management["effectiveDays"]), Decimal(".6"))
         self.assertEqual(Decimal(reserve["totals"]["days"]), Decimal("7.2"))
+
+    def test_commercial_example_by_article_and_margin(self):
+        self.coefficients()
+        profile = next(slot["profileId"] for slot in self.project["settings"]["slots"]
+                       if slot["slotId"] == "backend_slot_2")
+        self.change("PATCH", "/settings", rates={profile: {"grade": "Senior", "amount": "875"}})
+        self.add("Разработка", {"backend_slot_2": "10"}, versionId=self.version)
+        self.change("POST", "/expenses", 201, subject="Лицензии", owner="Закупки", quantity="2.5",
+                    unitCost="2800", comment="Годовая лицензия")
+        self.change("PATCH", "/teams/project", warrantyYears=0, slaYears=0)
+
+        budget = self.estimate()["budget"]
+        self.assertEqual(list(map(Decimal, budget["margins"])), [Decimal(".3"), Decimal(".5")])
+        labor, _, _, expenses = budget["articles"]
+        self.assertEqual(Decimal(labor["cost"]), 70000)
+        self.assertEqual(Decimal(expenses["cost"]), 7000)
+        self.assertEqual([Decimal(article["prices"][0]["gross"]) for article in (labor, expenses)], [122000, 12000])
+        self.assertEqual([Decimal(article["prices"][1]["gross"]) for article in (labor, expenses)], [170800, 16800])
+        first, second = budget["totals"]
+        self.assertEqual([Decimal(first[key]) for key in ("net", "vat", "gross")], [110000, 24000, 134000])
+        self.assertEqual([Decimal(second[key]) for key in ("net", "vat", "gross")], [154000, 33600, 187600])
+        self.assertEqual(budget["rules"]["gross_price"]["jsonPointer"], "/rules/gross_price")
+        rows = self.request("GET", "/api/v1/projects", 200)
+        self.assertEqual(list(map(Decimal, rows[0]["pricesWithVat"])), [134000, 187600])
+
+        self.change("PATCH", "/settings", margins=["0", ".5"], vatVersion=".18", vatExpenses=".21")
+        budget = self.estimate()["budget"]
+        self.assertEqual(Decimal(budget["totals"][0]["gross"]), 93870)
+        version = self.estimate(scope="version_only", versionId=self.version)["budget"]
+        self.assertEqual(version["expenses"], [])
+        self.assertEqual(Decimal(version["totals"][0]["gross"]), 82600)
+        self.change("PATCH", "/settings", rates={profile: {"grade": "Senior", "amount": None}})
+        estimate = self.estimate()
+        self.assertEqual(estimate["budget"]["missingRateProfiles"], [profile])
+        self.assertEqual(estimate["budget"]["totals"], [None, None])
+        self.assertEqual(Decimal(estimate["budget"]["articles"][-1]["cost"]), 7000)
+        self.assertIn("budget_missing_rate", estimate["diagnostics"])
+        self.assertEqual(Decimal(estimate["totals"]["days"]), 10)
+        self.assertIsNotNone(estimate["schedule"]["duration"])
+
+    def test_support_uses_independent_years_and_is_reference_for_deliveries(self):
+        self.coefficients(warranty=".2", sla=".2")
+        profile = next(slot["profileId"] for slot in self.project["settings"]["slots"]
+                       if slot["slotId"] == "backend_slot_2")
+        self.change("PATCH", "/settings", rates={profile: {"grade": "Senior", "amount": "125"}},
+                    slots={"backend_slot_3": {"enabled": True, "profileId": profile}})
+        self.add("Разработка", {"backend_slot_2": "70", "backend_slot_3": "30"}, versionId=self.version)
+        self.change("PATCH", "/teams/project", warrantyYears=2, slaYears=0)
+        self.change("PATCH", f"/teams/version_only?versionId={self.version}", warrantyYears=1, slaYears=3)
+        budget = self.estimate()["budget"]
+        self.assertEqual([Decimal(article["days"]) for article in budget["articles"][:3]], [100, 40, 0])
+        self.assertEqual([Decimal(article["cost"]) for article in budget["articles"][:3]], [100000, 40000, 0])
+        self.assertEqual(Decimal(budget["laborCost"]), 140000)
+        version = self.estimate(scope="version_only", versionId=self.version)["budget"]
+        self.assertEqual([Decimal(article["days"]) for article in version["articles"]], [100, 20, 12])
+        self.assertEqual([Decimal(article["cost"]) for article in version["articles"]], [100000, 20000, 12000])
+        self.assertEqual([article["included"] for article in version["articles"]], [True, False, False])
+        self.assertEqual(Decimal(version["totalCost"]), 100000)
+        self.change("PATCH", "/teams/project", warrantyYears=0, slaYears=3)
+        budget = self.estimate()["budget"]
+        self.assertEqual([Decimal(article["cost"]) for article in budget["articles"][:3]], [100000, 0, 12000])
+
+    def test_expense_validation_scope_and_full_precision(self):
+        self.change("PATCH", "/settings", margins=["0", "0"], vatExpenses="0")
+        for subject in ("Первый расход", "Второй расход"):
+            self.change("POST", "/expenses", 201, subject=subject, quantity=".5", unitCost=".01")
+        rows = self.request("GET", self.path + "/expenses", 200)
+        path = self.path + "/expenses/" + rows[0]["id"]
+        budget = self.estimate()["budget"]
+        self.assertEqual([Decimal(row["cost"]) for row in budget["expenses"]], [Decimal(".005")] * 2)
+        self.assertEqual(Decimal(budget["totals"][0]["gross"]), Decimal(".01"))
+        for invalid in ("-.01", 0.1, None):
+            self.request("PATCH", path, 422, expectedRevision=self.revision, subject="Отклонено", quantity=invalid)
+        self.request("PATCH", path, 409, expectedRevision=self.revision - 1, quantity="0")
+        other = self.request("POST", "/api/v1/projects", 201, name="Другой проект")
+        foreign = f"/api/v1/projects/{other['id']}/expenses/{rows[0]['id']}"
+        self.request("PATCH", foreign, 404, expectedRevision=0, quantity="0")
+        self.request("DELETE", foreign, 404, expectedRevision=0)
+        self.assertEqual(self.request("GET", self.path + "/expenses", 200), rows)
+
+        self.change("PATCH", path.removeprefix(self.path), quantity="0", comment="Уточнено")
+        edited = self.request("GET", self.path + "/expenses", 200)[0]
+        self.assertEqual(Decimal(edited["quantity"]), 0)
+        self.assertEqual(edited["comment"], "Уточнено")
+        self.change("DELETE", path.removeprefix(self.path))
+        self.assertEqual(Decimal(self.estimate()["budget"]["totals"][0]["gross"]), Decimal(".005"))
 
     def test_scope_and_reserve_delivery(self):
         self.coefficients()

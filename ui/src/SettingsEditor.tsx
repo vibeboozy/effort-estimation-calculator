@@ -125,7 +125,7 @@ export function SettingsEditor({ project, disabled, save }: {
           })}
         </div>
       </details>
-      <details className="panel">
+      <details className="panel" id="rate-settings" open={location.hash === '#rate-settings' || undefined}>
         <summary>Профили и ставки, ₽/ч</summary>
         <div className="field-grid">
           {settings.rates.map((rate) => {
@@ -197,7 +197,7 @@ export function SettingsEditor({ project, disabled, save }: {
         </div>
         {calendarError && <p role="alert" className="error">{calendarError}</p>}
       </details>
-      <details className="panel">
+      <details className="panel" id="commercial-settings" open={location.hash === '#commercial-settings' || undefined}>
         <summary>Маржи и НДС</summary>
         <p>Введите долю единицы, например 0,25 для 25%.</p>
         <div className="field-grid">

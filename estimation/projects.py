@@ -14,6 +14,8 @@ from psycopg import Connection, sql
 from .catalog import load_catalog
 from .modes import MODEL_VERSION
 from .project_models import (
+    CreateExpense,
+    EditExpense,
     EditForecast,
     EditNameAndArchive,
     EditSettings,
@@ -22,7 +24,7 @@ from .project_models import (
     ProjectSummary,
     WorkTypeOption,
 )
-from .snapshot import ForecastSnapshot, SettingsSnapshot, TeamMemberSnapshot, TeamPlanSnapshot
+from .snapshot import ExpenseSnapshot, ForecastSnapshot, SettingsSnapshot, TeamMemberSnapshot, TeamPlanSnapshot
 from .types import Scope
 
 
@@ -57,12 +59,13 @@ PROJECT_SUMMARY = """
 
 
 def summary(row: dict) -> ProjectSummary:
+    price = None if row["has_tasks"] or row["has_expenses"] else 0
     return ProjectSummary(
         id=row["id"], name=row["name"], archived=row["archived"],
         revision=row["revision"], model_version=row["model_version"], updated_at=row["updated_at"],
         margins=(row["margin_1"], row["margin_2"]),
         effort_days=None if row["has_tasks"] else 0,
-        price_with_vat=None if row["has_tasks"] or row["has_expenses"] else 0,
+        price_with_vat=price, prices_with_vat=(price, price),
     )
 
 
@@ -354,6 +357,37 @@ def edit_settings(db: Connection, project_id: UUID, changes: EditSettings) -> No
             cursor.executemany("""
                 INSERT INTO calendar_exceptions (project_id, day, is_working) VALUES (%s, %s, %s)
             """, [(project_id, entry.day, entry.is_working) for entry in changes.calendar_exceptions])
+
+
+def read_expenses(db: Connection, project_id: UUID) -> tuple[ExpenseSnapshot, ...]:
+    return tuple(ExpenseSnapshot(**row) for row in db.execute("""
+        SELECT id, subject, owner, quantity, unit_cost, comment
+        FROM expenses WHERE project_id = %s ORDER BY id
+    """, (project_id,)))
+
+
+def create_expense(db: Connection, project_id: UUID, expense: CreateExpense) -> None:
+    db.execute("""
+        INSERT INTO expenses (id, project_id, subject, owner, quantity, unit_cost, comment)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+    """, (uuid4(), project_id, expense.subject, expense.owner, expense.quantity, expense.unit_cost, expense.comment))
+
+
+def edit_expense(db: Connection, project_id: UUID, expense_id: UUID, changes: EditExpense) -> None:
+    result = db.execute("""
+        UPDATE expenses SET subject = coalesce(%s, subject), owner = coalesce(%s, owner),
+            quantity = coalesce(%s, quantity), unit_cost = coalesce(%s, unit_cost),
+            comment = coalesce(%s, comment)
+        WHERE project_id = %s AND id = %s
+    """, (changes.subject, changes.owner, changes.quantity, changes.unit_cost, changes.comment, project_id, expense_id))
+    if not result.rowcount:
+        raise NotFound("expense")
+
+
+def delete_expense(db: Connection, project_id: UUID, expense_id: UUID) -> None:
+    result = db.execute("DELETE FROM expenses WHERE project_id = %s AND id = %s", (project_id, expense_id))
+    if not result.rowcount:
+        raise NotFound("expense")
 
 
 def duplicate_project(db: Connection, source: UUID, project: dict, name: str | None) -> UUID:

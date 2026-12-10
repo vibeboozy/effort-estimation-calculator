@@ -30,6 +30,7 @@ class ProjectSummary(SnapshotRecord):
     margins: tuple[Margin, Margin]
     effort_days: Decimal | None
     price_with_vat: Decimal | None
+    prices_with_vat: tuple[Decimal | None, Decimal | None] = (None, None)
 
 
 class WorkTypeOption(SnapshotRecord):
@@ -139,6 +140,26 @@ class EditTeam(EditableFields):
 
 class EditForecast(RevisionCommand):
     directions: Annotated[dict[Name, ForecastDirectionEdit], Field(min_length=1)]
+
+
+ExpenseText = Annotated[str, StringConstraints(pattern=r"^[^\x00]*$")]
+ExpenseAmount = Annotated[NonNegative, DecimalString]
+
+
+class CreateExpense(RevisionCommand):
+    subject: Name
+    owner: ExpenseText = ""
+    quantity: ExpenseAmount
+    unit_cost: ExpenseAmount
+    comment: ExpenseText = ""
+
+
+class EditExpense(EditableFields):
+    subject: Name | None = None
+    owner: ExpenseText | None = None
+    quantity: ExpenseAmount | None = None
+    unit_cost: ExpenseAmount | None = None
+    comment: ExpenseText | None = None
 
 
 class RevisionConflictResponse(SnapshotRecord):

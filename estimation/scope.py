@@ -8,6 +8,7 @@ from decimal import localcontext
 from typing import Literal
 from uuid import UUID
 
+from .budget import Budget
 from .catalog import Catalog, RuleReference
 from .effort import CALCULATION_CONTEXT, EffortRow, EffortTotals, calculate_task, total_effort
 from .forecast import Forecast
@@ -15,6 +16,10 @@ from .plan import Schedule
 from .reserve import calculate_reserve
 from .snapshot import ProjectSnapshot, SnapshotRecord, TaskGroup
 from .types import Scope
+
+
+Diagnostic = Literal["budget_missing_rate", "schedule_missing_resource", "schedule_calendar_exhausted",
+                     "forecast_missing_resource"]
 
 
 class Estimate(SnapshotRecord):
@@ -31,9 +36,8 @@ class Estimate(SnapshotRecord):
     include_extras_in_schedule: bool
     schedule: Schedule | None = None
     forecast: Forecast | None = None
-    budget: None = None
-    diagnostics: tuple[Literal["budget_pending", "schedule_missing_resource", "schedule_calendar_exhausted",
-                               "forecast_missing_resource"], ...] = ("budget_pending",)
+    budget: Budget | None = None
+    diagnostics: tuple[Diagnostic, ...] = ()
 
 
 def in_scope(row: EffortRow, scope: Scope, version_id: UUID | None) -> bool:

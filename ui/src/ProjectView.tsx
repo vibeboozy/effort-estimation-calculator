@@ -3,9 +3,10 @@ import { ApiError, api, projectUrl, type Delivery, type Project } from './api';
 import { EstimateEditor } from './EstimateEditor';
 import { SettingsEditor } from './SettingsEditor';
 import { PlanningView } from './PlanningView';
+import { BudgetView } from './BudgetView';
 
 export type Save = (path: string, method: 'PATCH' | 'POST' | 'DELETE', body: object, copy?: boolean) => Promise<boolean>;
-export type ProjectPage = 'estimate' | 'settings' | 'schedule' | 'forecast';
+export type ProjectPage = 'estimate' | 'settings' | 'schedule' | 'forecast' | 'budget';
 
 function NameForm({ label, saved, action, disabled, save, suggestions }: {
   label: string; saved?: string; action: string; disabled: boolean;
@@ -140,7 +141,7 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
     </header>
     <nav className="tabs" aria-label="Разделы проекта">
       {([['estimate', 'Оценка'], ['settings', 'Параметры оценки'],
-        ['schedule', 'Команда и сроки'], ['forecast', 'Прогноз']] as const).map(([key, label]) =>
+        ['schedule', 'Команда и сроки'], ['forecast', 'Прогноз'], ['budget', 'Бюджет']] as const).map(([key, label]) =>
         <a key={key} aria-current={page === key ? 'page' : undefined} href={projectUrl(id, key) + suffix}>{label}</a>)}
     </nav>
     <div className="feedback" ref={feedback} tabIndex={-1}>
@@ -170,7 +171,9 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
           save={(name) => save('/versions', 'POST', { name })} />
       </section>
       <SettingsEditor project={project} disabled={disabled} save={(body) => save('/settings', 'PATCH', body)} />
-    </div> : <PlanningView page={page} project={project} disabled={disabled} save={save}
+    </div> : page === 'budget' ? <BudgetView project={project} disabled={disabled} save={save}
+      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} />
+    : <PlanningView page={page} project={project} disabled={disabled} save={save}
       versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} />}
   </>;
 }

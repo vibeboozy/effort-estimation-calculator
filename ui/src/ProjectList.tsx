@@ -1,11 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, formatDays, projectUrl, type Project, type ProjectSummary } from './api';
+import { api, formatDays, formatMoney, formatPercent, projectUrl, type Project, type ProjectSummary } from './api';
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
-const priceFormat = new Intl.NumberFormat('ru-RU', {
-  style: 'currency', currency: 'RUB', maximumFractionDigits: 2,
-});
-const percentFormat = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 });
 
 export function ProjectList() {
   const [rows, setRows] = useState<ProjectSummary[]>([]);
@@ -90,8 +86,9 @@ export function ProjectList() {
                 <td>{row.archived ? 'В архиве' : 'Активный'}</td>
                 <td><time dateTime={row.updatedAt}>{dateFormat.format(new Date(row.updatedAt))}</time></td>
                 <td>{row.effortDays === null ? '—' : formatDays(row.effortDays)}</td>
-                <td>{row.priceWithVat === null ? '—' : priceFormat.format(Number(row.priceWithVat))}
-                  <span className="subtle">Маржа {percentFormat.format(Number(row.margins[marginIndex]))}</span>
+                <td>{formatMoney(row.pricesWithVat[marginIndex])}
+                  <span className="subtle">Маржа {formatPercent(row.margins[marginIndex])}</span>
+                  {row.pricesWithVat[marginIndex] === null && <span className="subtle">Нет ставки</span>}
                 </td>
               </tr>)}</tbody>
             </table></div>}

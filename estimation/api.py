@@ -1,6 +1,6 @@
 # ANCHOR: api
 # PURPOSE: Публикует контракты FastAPI под /api/v1 и управляет транзакциями запросов.
-# DEPENDENCIES: projects, estimation/tasks.py, effort, scope, plan, forecast.
+# DEPENDENCIES: projects, estimation/tasks.py, effort, scope, plan, forecast, budget.
 # CRITICAL [SEC-02, SEC-04]: Проверять принадлежность дочерних сущностей проекту
 #   и возвращать HTTP 409 при устаревшей ревизии.
 
@@ -21,13 +21,16 @@ from psycopg.rows import dict_row
 from sqlalchemy.engine import make_url
 
 from . import projects, tasks
+from .budget import calculate_budget
 from .effort import CALCULATION_CONTEXT, EffortRow, calculate_task
 from .forecast import calculate_forecast
 from .plan import calculate_schedule
 from .project_models import (
     AddDelivery,
+    CreateExpense,
     CreateProject,
     DuplicateProject,
+    EditExpense,
     EditForecast,
     EditNameAndArchive,
     EditSettings,
@@ -37,8 +40,8 @@ from .project_models import (
     RevisionConflictResponse,
     RevisionCommand,
 )
-from .scope import Estimate, calculate_estimate
-from .snapshot import ProjectSnapshot
+from .scope import Diagnostic, Estimate, calculate_estimate
+from .snapshot import ExpenseSnapshot, ProjectSnapshot
 from .task_models import CreateTask, EditOverride, EditTask, MoveTask, OverrideResult
 from .types import Scope
 
@@ -104,11 +107,17 @@ def list_projects(q: str = Query(default="", max_length=200), archived: bool = F
         items = projects.list_projects(db, q, archived)
         calculation_date = date.today()
         for index, item in enumerate(items):
-            if item.effort_days is None:
+            if item.price_with_vat is None:
                 catalog = projects.catalog_for_version(item.model_version)
-                estimate = calculate_estimate(estimate_snapshot(db, item), catalog,
-                                              Scope.PROJECT, None, calculation_date, True)
-                items[index] = item.model_copy(update={"effort_days": estimate.totals.days})
+                snapshot = estimate_snapshot(db, item)
+                estimate = calculate_estimate(snapshot, catalog, Scope.PROJECT, None, calculation_date, True)
+                plan = projects.get_team_plan(db, item.id, item.model_version, Scope.PROJECT, None)
+                budget = calculate_budget(estimate.totals, snapshot.settings, plan,
+                                          projects.read_expenses(db, item.id), catalog)
+                prices = tuple(price.gross if price is not None else None for price in budget.totals)
+                items[index] = item.model_copy(update={
+                    "effort_days": estimate.totals.days, "price_with_vat": prices[0], "prices_with_vat": prices,
+                })
         return items
 
 
@@ -184,13 +193,17 @@ def get_estimate(
             id=project.id, name=project.name, archived=project.archived, revision=project.revision,
             model_version=project.model_version, versions=project.versions,
             settings=project.settings, tasks=tasks.read_tasks(db, project_id),
+            expenses=projects.read_expenses(db, project_id) if scope == Scope.PROJECT else (),
         )
         effective_date = calculation_date or date.today()
         estimate = calculate_estimate(snapshot, catalog, scope, selected_version, effective_date,
                                       plan.include_extras_in_schedule if include_extras is None else include_extras)
         schedule = calculate_schedule(estimate.schedule_totals, plan, snapshot.settings, catalog, effective_date)
         forecast = calculate_forecast(estimate.project_totals, project_plan, forecast_settings, catalog)
-        diagnostics = ["budget_pending"]
+        budget = calculate_budget(estimate.totals, snapshot.settings, plan, snapshot.expenses, catalog)
+        diagnostics: list[Diagnostic] = []
+        if budget.missing_rate_profiles:
+            diagnostics.append("budget_missing_rate")
         if schedule.missing_resources:
             diagnostics.append("schedule_missing_resource")
         if any(result.reason == "calendar_exhausted"
@@ -198,7 +211,40 @@ def get_estimate(
             diagnostics.append("schedule_calendar_exhausted")
         if forecast.missing_resources:
             diagnostics.append("forecast_missing_resource")
-        return estimate.model_copy(update={"schedule": schedule, "forecast": forecast, "diagnostics": tuple(diagnostics)})
+        return estimate.model_copy(update={
+            "schedule": schedule, "forecast": forecast, "budget": budget, "diagnostics": tuple(diagnostics),
+        })
+
+
+@router.get("/{project_id}/expenses")
+def list_expenses(project_id: UUID) -> tuple[ExpenseSnapshot, ...]:
+    with database(read_only=True) as db:
+        projects.get_project(db, project_id)
+        return projects.read_expenses(db, project_id)
+
+
+@router.post("/{project_id}/expenses", status_code=201, responses=conflict_response)
+def create_expense(project_id: UUID, body: CreateExpense) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        projects.create_expense(db, project_id, body)
+        return updated_project(db, project_id)
+
+
+@router.patch("/{project_id}/expenses/{expense_id}", responses=conflict_response)
+def edit_expense(project_id: UUID, expense_id: UUID, body: EditExpense) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        projects.edit_expense(db, project_id, expense_id, body)
+        return updated_project(db, project_id)
+
+
+@router.delete("/{project_id}/expenses/{expense_id}", responses=conflict_response)
+def delete_expense(project_id: UUID, expense_id: UUID, body: RevisionCommand) -> ProjectDetail:
+    with database() as db:
+        projects.lock_project(db, project_id, body.expected_revision)
+        projects.delete_expense(db, project_id, expense_id)
+        return updated_project(db, project_id)
 
 
 @router.patch("/{project_id}/teams/{scope}", responses=conflict_response)
@@ -293,5 +339,6 @@ if (frontend / "index.html").is_file():
     @app.get("/projects/{project_id}/settings", include_in_schema=False)
     @app.get("/projects/{project_id}/schedule", include_in_schema=False)
     @app.get("/projects/{project_id}/forecast", include_in_schema=False)
+    @app.get("/projects/{project_id}/budget", include_in_schema=False)
     def project_page(project_id: UUID | None = None) -> FileResponse:
         return FileResponse(frontend / "index.html")
