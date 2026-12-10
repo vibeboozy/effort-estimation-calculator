@@ -1,0 +1,116 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Self
+from uuid import UUID
+
+from pydantic import BeforeValidator, Field, StrictBool, StringConstraints, model_validator
+
+from .snapshot import CalendarExceptionSnapshot, DeliverySnapshot, SettingsSnapshot, SnapshotRecord, Weekday
+from .types import Count, Fraction, Margin, NonNegative
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]+$")]
+
+
+def require_decimal_string(value: Any) -> Any:
+    if not isinstance(value, str):
+        raise ValueError("use a decimal string")
+    return value
+
+
+DecimalString = BeforeValidator(require_decimal_string, json_schema_input_type=str)
+
+
+class ProjectSummary(SnapshotRecord):
+    id: UUID
+    name: str
+    archived: bool
+    revision: Count
+    model_version: str
+    updated_at: datetime
+    margins: tuple[Margin, Margin]
+    effort_days: Decimal | None
+    price_with_vat: Decimal | None
+
+
+class WorkTypeOption(SnapshotRecord):
+    label: str
+    basis: str | None
+    coefficient: str | None
+
+
+class ProjectDetail(ProjectSummary):
+    versions: tuple[DeliverySnapshot, ...]
+    settings: SettingsSnapshot
+    work_types: dict[str, WorkTypeOption]
+    coefficient_labels: dict[str, str]
+    version_labels: tuple[str, ...]
+
+
+class CreateProject(SnapshotRecord):
+    name: Name
+
+
+class RevisionCommand(SnapshotRecord):
+    expected_revision: Count
+
+
+class DuplicateProject(RevisionCommand):
+    name: Name | None = None
+
+
+class EditableFields(RevisionCommand):
+    @model_validator(mode="after")
+    def require_changes(self) -> Self:
+        fields = self.model_fields_set - {"expected_revision"}
+        if not fields:
+            raise ValueError("provide at least one field to update")
+        if any(getattr(self, field) is None for field in fields - {"reserve_version_id"}):
+            raise ValueError("null is only allowed for reserveVersionId")
+        return self
+
+
+class EditNameAndArchive(EditableFields):
+    name: Name | None = None
+    archived: StrictBool | None = None
+
+
+class AddDelivery(RevisionCommand):
+    name: Name
+
+
+class RateEdit(SnapshotRecord):
+    grade: Name
+    amount: Annotated[NonNegative, DecimalString] | None
+
+
+class SlotEdit(SnapshotRecord):
+    profile_id: Name
+    enabled: StrictBool
+
+
+class EditSettings(EditableFields):
+    reserve_version_id: UUID | None = None
+    margins: tuple[Annotated[Margin, DecimalString], Annotated[Margin, DecimalString]] | None = None
+    vat_project_labor: Annotated[Fraction, DecimalString] | None = None
+    vat_expenses: Annotated[Fraction, DecimalString] | None = None
+    vat_version: Annotated[Fraction, DecimalString] | None = None
+    rates: dict[Name, RateEdit] | None = None
+    slots: dict[Name, SlotEdit] | None = None
+    coefficients: dict[Name, Annotated[NonNegative, DecimalString]] | None = None
+    working_weekdays: Annotated[tuple[Weekday, ...], Field(max_length=7)] | None = None
+    calendar_exceptions: tuple[CalendarExceptionSnapshot, ...] | None = None
+
+    @model_validator(mode="after")
+    def unique_calendar_entries(self) -> Self:
+        if self.working_weekdays and len(set(self.working_weekdays)) != len(self.working_weekdays):
+            raise ValueError("working weekdays must be unique")
+        days = [entry.day for entry in self.calendar_exceptions or ()]
+        if len(set(days)) != len(days):
+            raise ValueError("calendar exception dates must be unique")
+        return self
+
+
+class RevisionConflictResponse(SnapshotRecord):
+    code: str = "revision_conflict"
+    expected_revision: Count
+    current_revision: Count

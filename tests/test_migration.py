@@ -18,11 +18,11 @@ ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
 
 @unittest.skipUnless(TEST_DATABASE_URL, "set TEST_DATABASE_URL to run PostgreSQL integration tests")
-class MigrationTests(unittest.TestCase):
+class PostgreSQLTestCase(unittest.TestCase):
     def setUp(self):
         url = make_url(TEST_DATABASE_URL).set(drivername="postgresql")
         self.database_url = url.render_as_string(hide_password=False)
-        schema = f"foundation_test_{uuid4().hex}"
+        schema = f"estimation_test_{uuid4().hex}"
         self.schema = sql.Identifier(schema)
         with psycopg.connect(self.database_url) as connection:
             connection.execute(sql.SQL("CREATE SCHEMA {}").format(self.schema))
@@ -38,6 +38,8 @@ class MigrationTests(unittest.TestCase):
         with patch.dict(os.environ, DATABASE_URL=self.schema_url):
             operation(Config(str(ALEMBIC_INI)), revision)
 
+
+class MigrationTests(PostgreSQLTestCase):
     def tables(self):
         with psycopg.connect(self.schema_url) as connection:
             return {name for (name,) in connection.execute("""

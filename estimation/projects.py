@@ -1,0 +1,338 @@
+from datetime import date
+from functools import lru_cache
+from uuid import UUID, uuid4
+
+from psycopg import Connection, sql
+
+from .catalog import load_catalog
+from .modes import MODEL_VERSION
+from .project_models import (
+    EditNameAndArchive,
+    EditSettings,
+    ProjectDetail,
+    ProjectSummary,
+    WorkTypeOption,
+)
+from .snapshot import SettingsSnapshot
+from .types import Scope
+
+
+class ProjectError(Exception):
+    def __init__(self, resource: str):
+        self.resource = resource
+
+
+class NotFound(ProjectError):
+    pass
+
+
+class UnknownSetting(ProjectError):
+    pass
+
+
+class RevisionConflict(Exception):
+    def __init__(self, expected: int, current: int):
+        self.expected = expected
+        self.current = current
+
+
+catalog_for_version = lru_cache(maxsize=None)(load_catalog)
+
+PROJECT_SUMMARY = """
+    SELECT p.id, p.name, p.archived, p.revision, p.model_version, p.updated_at,
+           s.margin_1, s.margin_2,
+           EXISTS(SELECT 1 FROM tasks WHERE project_id = p.id) AS has_tasks,
+           EXISTS(SELECT 1 FROM expenses WHERE project_id = p.id) AS has_expenses
+    FROM projects p JOIN project_settings s ON s.project_id = p.id
+"""
+
+
+def summary(row: dict) -> ProjectSummary:
+    return ProjectSummary(
+        id=row["id"], name=row["name"], archived=row["archived"],
+        revision=row["revision"], model_version=row["model_version"], updated_at=row["updated_at"],
+        margins=(row["margin_1"], row["margin_2"]),
+        effort_days=None if row["has_tasks"] else 0,
+        price_with_vat=None if row["has_tasks"] or row["has_expenses"] else 0,
+    )
+
+
+def list_projects(db: Connection, name: str, archived: bool) -> list[ProjectSummary]:
+    needle = name.strip().casefold()
+    rows = db.execute(PROJECT_SUMMARY + """
+        WHERE p.archived = %s
+        ORDER BY p.updated_at DESC, p.id
+    """, (archived,))
+    return [summary(row) for row in rows if needle in row["name"].casefold()]
+
+
+def get_settings(db: Connection, project_id: UUID) -> SettingsSnapshot:
+    params = (project_id,)
+    row = db.execute("""
+        SELECT reserve_version_id, margin_1, margin_2, vat_project_labor,
+               vat_expenses, vat_version, working_weekdays
+        FROM project_settings WHERE project_id = %s
+    """, params).fetchone()
+    if row is None:
+        raise NotFound("project")
+    return SettingsSnapshot(
+        margins=(row.pop("margin_1"), row.pop("margin_2")),
+        rates=db.execute("""
+            SELECT profile_id, grade, amount, currency, unit FROM project_rates
+            WHERE project_id = %s ORDER BY profile_id
+        """, params).fetchall(),
+        slots=db.execute("""
+            SELECT slot_id, work_type_id, profile_id, position, enabled FROM project_slots
+            WHERE project_id = %s ORDER BY work_type_id, position
+        """, params).fetchall(),
+        coefficients=db.execute("""
+            SELECT coefficient_id, value FROM project_coefficients
+            WHERE project_id = %s ORDER BY coefficient_id
+        """, params).fetchall(),
+        calendar_exceptions=db.execute("""
+            SELECT day, is_working FROM calendar_exceptions WHERE project_id = %s ORDER BY day
+        """, params).fetchall(),
+        **row,
+    )
+
+
+def get_project(db: Connection, project_id: UUID) -> ProjectDetail:
+    row = db.execute(PROJECT_SUMMARY + " WHERE p.id = %s", (project_id,)).fetchone()
+    if row is None:
+        raise NotFound("project")
+    catalog = catalog_for_version(row["model_version"])
+    return ProjectDetail(
+        **summary(row).model_dump(),
+        versions=db.execute("""
+            SELECT id, name, archived FROM delivery_versions WHERE project_id = %s ORDER BY name, id
+        """, (project_id,)).fetchall(),
+        settings=get_settings(db, project_id),
+        work_types={
+            key: WorkTypeOption(label=work.label, basis=work.basis, coefficient=work.coefficient)
+            for key, work in catalog.work_types.items()
+        },
+        coefficient_labels={key: entry.label for key, entry in catalog.coefficients.items()},
+        version_labels=catalog.version_labels,
+    )
+
+
+def create_project(db: Connection, name: str) -> UUID:
+    catalog = catalog_for_version(MODEL_VERSION)
+    settings = SettingsSnapshot.from_catalog(catalog)
+    project_id, version_id = uuid4(), uuid4()
+    start_date = date.today()
+    db.execute("INSERT INTO projects (id, name, model_version) VALUES (%s, %s, %s)",
+               (project_id, name, catalog.model_version))
+    db.execute("INSERT INTO delivery_versions (id, project_id, name) VALUES (%s, %s, %s)",
+               (version_id, project_id, "Версия №1"))
+    db.execute("""
+        INSERT INTO project_settings
+            (project_id, margin_1, margin_2, vat_project_labor, vat_expenses, vat_version, working_weekdays)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+    """, (project_id, *settings.margins, settings.vat_project_labor, settings.vat_expenses,
+          settings.vat_version, list(settings.working_weekdays)))
+    with db.cursor() as cursor:
+        cursor.executemany("""
+            INSERT INTO project_rates (project_id, profile_id, grade, amount, currency, unit)
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """, [(project_id, rate.profile_id, rate.grade, rate.amount, rate.currency, rate.unit)
+              for rate in settings.rates])
+        cursor.executemany("""
+            INSERT INTO project_slots (project_id, slot_id, work_type_id, profile_id, position, enabled)
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """, [(project_id, slot.slot_id, slot.work_type_id, slot.profile_id, slot.position, slot.enabled)
+              for slot in settings.slots])
+        cursor.executemany("""
+            INSERT INTO project_coefficients (project_id, coefficient_id, value) VALUES (%s, %s, %s)
+        """, [(project_id, coeff.coefficient_id, coeff.value) for coeff in settings.coefficients])
+        cursor.executemany("""
+            INSERT INTO forecast_settings (project_id, work_type_id, utilization, parallel_share)
+            VALUES (%s, %s, %s, %s)
+        """, [(project_id, key, member.utilization, member.parallel_share)
+              for key, member in catalog.forecast_team.items()])
+        cursor.executemany("""
+            INSERT INTO checklist_answers (project_id, group_id, item_index) VALUES (%s, %s, %s)
+        """, [(project_id, group_id, index) for group_id, items in catalog.checklist.items()
+              for index, _ in enumerate(items)])
+    insert_team_plan(db, project_id, Scope.PROJECT, None, start_date)
+    insert_team_plan(db, project_id, Scope.VERSION_WITH_SHARED, version_id, start_date)
+    insert_team_plan(db, project_id, Scope.VERSION_ONLY, version_id, start_date)
+    return project_id
+
+
+def insert_team_plan(db: Connection, project_id: UUID, scope: Scope, version_id: UUID | None,
+                     start_date: date) -> None:
+    row = db.execute("SELECT model_version FROM projects WHERE id = %s", (project_id,)).fetchone()
+    defaults = catalog_for_version(row["model_version"]).scopes[scope]
+    plan_id = uuid4()
+    db.execute("""
+        INSERT INTO team_plans (id, project_id, version_id, scope, start_date, include_extras_in_schedule,
+                                releases, warranty_years, sla_years)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """, (plan_id, project_id, version_id, scope.value, start_date, defaults.include_extras_in_schedule,
+          defaults.releases, defaults.warranty_years, defaults.sla_years))
+    with db.cursor() as cursor:
+        cursor.executemany("""
+            INSERT INTO team_members (project_id, plan_id, work_type_id, fte, utilization)
+            VALUES (%s, %s, %s, %s, %s)
+        """, [(project_id, plan_id, key, member.fte, member.utilization)
+              for key, member in defaults.team.items()])
+
+
+def lock_project(db: Connection, project_id: UUID, expected_revision: int) -> dict:
+    row = db.execute("""
+        SELECT name, revision, model_version FROM projects WHERE id = %s FOR UPDATE
+    """, (project_id,)).fetchone()
+    if row is None:
+        raise NotFound("project")
+    if row["revision"] != expected_revision:
+        raise RevisionConflict(expected_revision, row["revision"])
+    return row
+
+
+def advance_revision(db: Connection, project_id: UUID) -> None:
+    db.execute("""
+        UPDATE projects SET revision = revision + 1, updated_at = clock_timestamp() WHERE id = %s
+    """, (project_id,))
+
+
+def edit_project(db: Connection, project_id: UUID, changes: EditNameAndArchive) -> None:
+    db.execute("""
+        UPDATE projects SET name = coalesce(%s, name), archived = coalesce(%s, archived)
+        WHERE id = %s
+    """, (changes.name, changes.archived, project_id))
+
+
+def add_delivery(db: Connection, project_id: UUID, name: str) -> None:
+    version_id = uuid4()
+    db.execute("INSERT INTO delivery_versions (id, project_id, name) VALUES (%s, %s, %s)",
+               (version_id, project_id, name))
+    start_date = date.today()
+    insert_team_plan(db, project_id, Scope.VERSION_WITH_SHARED, version_id, start_date)
+    insert_team_plan(db, project_id, Scope.VERSION_ONLY, version_id, start_date)
+
+
+def edit_delivery(db: Connection, project_id: UUID, version_id: UUID, changes: EditNameAndArchive) -> None:
+    result = db.execute("""
+        UPDATE delivery_versions SET name = coalesce(%s, name), archived = coalesce(%s, archived)
+        WHERE project_id = %s AND id = %s
+    """, (changes.name, changes.archived, project_id, version_id))
+    if result.rowcount != 1:
+        raise NotFound("version")
+
+
+def edit_settings(db: Connection, project_id: UUID, changes: EditSettings) -> None:
+    if changes.reserve_version_id is not None and db.execute("""
+        SELECT 1 FROM delivery_versions WHERE project_id = %s AND id = %s
+    """, (project_id, changes.reserve_version_id)).fetchone() is None:
+        raise NotFound("version")
+    db.execute("""
+        UPDATE project_settings
+        SET reserve_version_id = CASE WHEN %s THEN %s ELSE reserve_version_id END,
+            margin_1 = coalesce(%s, margin_1), margin_2 = coalesce(%s, margin_2),
+            vat_project_labor = coalesce(%s, vat_project_labor),
+            vat_expenses = coalesce(%s, vat_expenses), vat_version = coalesce(%s, vat_version),
+            working_weekdays = coalesce(%s::smallint[], working_weekdays)
+        WHERE project_id = %s
+    """, ("reserve_version_id" in changes.model_fields_set, changes.reserve_version_id,
+          *(changes.margins or (None, None)), changes.vat_project_labor, changes.vat_expenses,
+          changes.vat_version, sorted(changes.working_weekdays) if changes.working_weekdays is not None else None,
+          project_id))
+
+    for key, rate in (changes.rates or {}).items():
+        result = db.execute("""
+            UPDATE project_rates SET grade = %s, amount = %s WHERE project_id = %s AND profile_id = %s
+        """, (rate.grade, rate.amount, project_id, key))
+        if result.rowcount != 1:
+            raise UnknownSetting("rate")
+    for key, slot in (changes.slots or {}).items():
+        result = db.execute("""
+            UPDATE project_slots SET profile_id = %s, enabled = %s WHERE project_id = %s AND slot_id = %s
+            AND EXISTS (SELECT 1 FROM project_rates WHERE project_id = %s AND profile_id = %s)
+        """, (slot.profile_id, slot.enabled, project_id, key, project_id, slot.profile_id))
+        if result.rowcount != 1:
+            raise UnknownSetting("slot_or_profile")
+    for key, value in (changes.coefficients or {}).items():
+        result = db.execute("""
+            UPDATE project_coefficients SET value = %s WHERE project_id = %s AND coefficient_id = %s
+        """, (value, project_id, key))
+        if result.rowcount != 1:
+            raise UnknownSetting("coefficient")
+    if changes.calendar_exceptions is not None:
+        db.execute("DELETE FROM calendar_exceptions WHERE project_id = %s", (project_id,))
+        with db.cursor() as cursor:
+            cursor.executemany("""
+                INSERT INTO calendar_exceptions (project_id, day, is_working) VALUES (%s, %s, %s)
+            """, [(project_id, entry.day, entry.is_working) for entry in changes.calendar_exceptions])
+
+
+def duplicate_project(db: Connection, source: UUID, project: dict, name: str | None) -> UUID:
+    target = uuid4()
+    suffix = " (копия)"
+    db.execute("INSERT INTO projects (id, name, model_version) VALUES (%s, %s, %s)",
+               (target, name or project["name"][:200 - len(suffix)] + suffix, project["model_version"]))
+
+    # Version UUIDs also occur in settings, tasks and both version-scoped plans.
+    versions = {
+        row["id"]: uuid4()
+        for row in db.execute("SELECT id FROM delivery_versions WHERE project_id = %s", (source,))
+    }
+    for old_id, new_id in versions.items():
+        db.execute("""
+            INSERT INTO delivery_versions (id, project_id, name, archived)
+            SELECT %s, %s, name, archived FROM delivery_versions WHERE project_id = %s AND id = %s
+        """, (new_id, target, source, old_id))
+    row = db.execute("SELECT reserve_version_id FROM project_settings WHERE project_id = %s",
+                     (source,)).fetchone()
+    db.execute("""
+        INSERT INTO project_settings (project_id, reserve_version_id, margin_1, margin_2, vat_project_labor,
+                                      vat_expenses, vat_version, working_weekdays)
+        SELECT %s, %s, margin_1, margin_2, vat_project_labor, vat_expenses, vat_version, working_weekdays
+        FROM project_settings WHERE project_id = %s
+    """, (target, versions.get(row["reserve_version_id"]), source))
+
+    for table, names in (
+        ("project_rates", "profile_id grade amount currency unit"),
+        ("project_slots", "slot_id work_type_id profile_id position enabled"),
+        ("project_coefficients", "coefficient_id value"),
+        ("calendar_exceptions", "day is_working"),
+        ("forecast_settings", "work_type_id utilization parallel_share"),
+        ("checklist_answers", "group_id item_index status comment"),
+    ):
+        columns = sql.SQL(", ").join(map(sql.Identifier, names.split()))
+        db.execute(sql.SQL("""
+            INSERT INTO {table} (project_id, {columns})
+            SELECT %s, {columns} FROM {table} WHERE project_id = %s
+        """).format(table=sql.Identifier(table), columns=columns), (target, source))
+
+    for row in db.execute("SELECT id, version_id FROM tasks WHERE project_id = %s", (source,)):
+        task = uuid4()
+        db.execute("""
+            INSERT INTO tasks (id, project_id, version_id, task_group, position, description, jira)
+            SELECT %s, %s, %s, task_group, position, description, jira
+            FROM tasks WHERE project_id = %s AND id = %s
+        """, (task, target, versions.get(row["version_id"]), source, row["id"]))
+        db.execute("""
+            INSERT INTO task_slots (project_id, task_id, slot_id, entered_days, manual_override)
+            SELECT %s, %s, slot_id, entered_days, manual_override
+            FROM task_slots WHERE project_id = %s AND task_id = %s
+        """, (target, task, source, row["id"]))
+    for row in db.execute("SELECT id, version_id FROM team_plans WHERE project_id = %s", (source,)):
+        plan = uuid4()
+        db.execute("""
+            INSERT INTO team_plans (id, project_id, version_id, scope, start_date,
+                                    include_extras_in_schedule, releases, warranty_years, sla_years)
+            SELECT %s, %s, %s, scope, start_date, include_extras_in_schedule, releases, warranty_years, sla_years
+            FROM team_plans WHERE project_id = %s AND id = %s
+        """, (plan, target, versions.get(row["version_id"]), source, row["id"]))
+        db.execute("""
+            INSERT INTO team_members (project_id, plan_id, work_type_id, fte, utilization)
+            SELECT %s, %s, work_type_id, fte, utilization
+            FROM team_members WHERE project_id = %s AND plan_id = %s
+        """, (target, plan, source, row["id"]))
+    db.execute("""
+        INSERT INTO expenses (id, project_id, subject, owner, quantity, unit_cost, comment)
+        SELECT gen_random_uuid(), %s, subject, owner, quantity, unit_cost, comment
+        FROM expenses WHERE project_id = %s
+    """, (target, source))
+    return target

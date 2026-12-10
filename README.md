@@ -29,13 +29,42 @@ python -m pip install -r requirements.txt
 python -c "from estimation.catalog import load_catalog; print(load_catalog().model_version)"
 ```
 
-Для миграции укажите URL заранее созданной базы PostgreSQL 14+ в `DATABASE_URL`. Для интеграционных тестов укажите отдельную тестовую базу в `TEST_DATABASE_URL`. Роли тестовой базы нужно право создания схем. Каждый интеграционный тест создаёт и удаляет собственную схему. Без `TEST_DATABASE_URL` эти тесты пропускаются.
+Для миграции укажите URL заранее созданной базы PostgreSQL 14+ в `DATABASE_URL`. Для интеграционных тестов установите зависимости из `requirements-test.txt` и укажите отдельную тестовую базу в `TEST_DATABASE_URL`. Роли тестовой базы нужно право создания схем. Каждый интеграционный тест создаёт и удаляет собственную схему. Без `TEST_DATABASE_URL` эти тесты пропускаются.
 
 ```powershell
 $env:DATABASE_URL = 'postgresql://localhost/effort_estimation'
 python -m alembic upgrade head
 python -m alembic current
 $env:TEST_DATABASE_URL = 'postgresql://localhost/effort_estimation_test'
+python -m unittest discover -s tests -v
+```
+
+## Запуск и проверка этапа projects
+
+Укажите URL базы PostgreSQL 14+ в `DATABASE_URL` и примените миграции. Сборка интерфейса проверена с Node.js 24 и pnpm 11.
+
+```powershell
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+pnpm --dir ui install --frozen-lockfile
+pnpm --dir ui build
+python -m uvicorn estimation.api:app --host 127.0.0.1 --port 8000
+```
+
+Список проектов доступен на [localhost:8000](http://127.0.0.1:8000/), контракты API — в [OpenAPI](http://127.0.0.1:8000/docs). Для разработки запустите `pnpm --dir ui dev` рядом с API на порту 8000. Vite перенаправит запросы `/api` на FastAPI.
+
+- `GET /api/v1/projects?q=название&archived=false` ищет проекты в списке. `POST /api/v1/projects` с полем `name` создаёт проект и первую поставку.
+- `GET /api/v1/projects/{id}` возвращает ревизию, настройки и поставки. `PATCH` на том же URL принимает `name` и/или `archived`.
+- `POST /api/v1/projects/{id}/versions` создаёт поставку. `PATCH /api/v1/projects/{id}/versions/{versionId}` меняет её название или статус архива.
+- `PATCH /api/v1/projects/{id}/settings` принимает изменённые параметры. Дробные значения передаются строками. `reserveVersionId: null` относит резерв к общим работам.
+- `POST /api/v1/projects/{id}/duplicate` создаёт активную копию с ревизией 0. Можно указать имя копии в поле `name`.
+
+Для всех изменений существующих проектов и команд копирования передайте `expectedRevision`. Ответ 409 содержит `expectedRevision` и `currentRevision`. В интерфейсе можно перечитать проект, проверить оставшиеся в форме правки и отправить их снова.
+
+Для интеграционных тестов нужна отдельная база в `TEST_DATABASE_URL` с правом создания схем.
+
+```powershell
+python -m pip install -r requirements-test.txt
 python -m unittest discover -s tests -v
 ```
 
