@@ -36,6 +36,9 @@ class TaskSlotSnapshot(SnapshotRecord):
     slot_id: Identifier
     entered_days: NonNegative
     manual_override: NonNegative | None = None
+    profile_id: Identifier | None = None
+    work_type_id: Identifier | None = None
+    auto_calculate: bool = False
 
 
 class TaskSnapshot(SnapshotRecord):
@@ -45,6 +48,7 @@ class TaskSnapshot(SnapshotRecord):
     position: Count
     description: str
     jira: str | None = None
+    explicit_positions: bool = False
     slots: tuple[TaskSlotSnapshot, ...] = ()
 
 
@@ -88,6 +92,7 @@ class SettingsSnapshot(SnapshotRecord):
     coefficients: tuple[CoefficientSnapshot, ...]
     working_weekdays: tuple[Weekday, ...] = (1, 2, 3, 4, 5)
     calendar_exceptions: tuple[CalendarExceptionSnapshot, ...] = ()
+    disabled_auto_work_types: tuple[Identifier, ...] = ()
 
     @classmethod
     def from_catalog(cls, catalog: Catalog, *, reserve_version_id: UUID | None = None) -> "SettingsSnapshot":
@@ -105,7 +110,7 @@ class SettingsSnapshot(SnapshotRecord):
             ),
             slots=tuple(
                 SlotSnapshot(slot_id=slot.id, work_type_id=work_id, profile_id=slot.profile,
-                             position=index, enabled=slot.enabled)
+                             position=index, enabled=slot.enabled and work.mode == "manual")
                 for work_id, work in catalog.work_types.items()
                 for index, slot in enumerate(work.slots)
             ),
@@ -113,6 +118,7 @@ class SettingsSnapshot(SnapshotRecord):
                 CoefficientSnapshot(coefficient_id=key, value=coefficient.value)
                 for key, coefficient in catalog.coefficients.items()
             ),
+            disabled_auto_work_types=tuple(key for key, work in catalog.work_types.items() if work.mode != "manual"),
         )
 
 

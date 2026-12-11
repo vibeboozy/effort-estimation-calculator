@@ -129,8 +129,8 @@ function CostBreakdown({ project, budget }: { project: Project; budget: Budget }
         const slots = budget.slots.filter((slot) => slot.workTypeId === id);
         return <Fragment key={id}>
           <tr><th colSpan={8}>{type.label}</th></tr>
-          {slots.map((slot) => <tr key={slot.slotId}>
-            <th scope="row">{slot.grade}<span className="subtle">{slot.slotId}</span></th>
+          {slots.map((slot) => <tr key={JSON.stringify([slot.slotId, slot.profileId])}>
+            <th scope="row">{slot.profileId}{!slot.slotId.startsWith('custom:') && <span className="subtle">{slot.slotId}</span>}</th>
             <td>{formatMoney(slot.dailyRate)}</td>
             {([slot.labor, slot.warranty, slot.sla]).map((line, index) => <Fragment key={index}>
               <td>{formatDays(line.days)}</td><td>{formatMoney(line.cost)}</td>
@@ -193,10 +193,8 @@ export function BudgetView({ project, versionId, onAreaChange, disabled, save }:
         {' '}<button onClick={() => setRetry(retry + 1)}>Повторить</button></p>}
       {budget && <>
         {budget.missingRateProfiles.length > 0 && <p className="error" role="alert">Цена недоступна.
-          Укажите часовую ставку для профилей {budget.missingRateProfiles.map((id) => {
-            const rate = project.settings.rates.find((item) => item.profileId === id);
-            return rate ? rate.grade + ' (' + id + ')' : id;
-          }).join(', ')}. <a href={settings + '#rate-settings'}>Настроить ставки</a></p>}
+          В справочнике отсутствуют часовые ставки для профилей {budget.missingRateProfiles.join(', ')}.
+          {' '}<a href={settings + '#rate-settings'}>Посмотреть ставки</a></p>}
         <Offer budget={budget} />
         <SupportEditor key={query} budget={budget} path={teamPath} disabled={editingDisabled} save={save} />
         <CostBreakdown project={project} budget={budget} />

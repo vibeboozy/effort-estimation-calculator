@@ -82,7 +82,7 @@ def get_settings(db: Connection, project_id: UUID) -> SettingsSnapshot:
     params = (project_id,)
     row = db.execute("""
         SELECT reserve_version_id, margin_1, margin_2, vat_project_labor,
-               vat_expenses, vat_version, working_weekdays
+               vat_expenses, vat_version, working_weekdays, disabled_auto_work_types
         FROM project_settings WHERE project_id = %s
     """, params).fetchone()
     if row is None:
@@ -120,11 +120,26 @@ def get_project(db: Connection, project_id: UUID) -> ProjectDetail:
         """, (project_id,)).fetchall(),
         settings=get_settings(db, project_id),
         work_types={
-            key: WorkTypeOption(label=work.label, basis=work.basis, coefficient=work.coefficient)
+            key: WorkTypeOption(label=work.label, basis=work.basis, coefficient=work.coefficient,
+                                automatic=work.mode != "manual")
             for key, work in catalog.work_types.items()
         },
         coefficient_labels={key: entry.label for key, entry in catalog.coefficients.items()},
         version_labels=catalog.version_labels,
+        selected_positions=db.execute("""
+            SELECT coalesce(s.work_type_id, p.work_type_id) AS work_type_id,
+                   coalesce(s.profile_id, p.profile_id) AS profile_id,
+                   count(DISTINCT s.task_id) AS tasks,
+                   count(DISTINCT s.task_id) FILTER (
+                       WHERE s.auto_calculate AND t.explicit_positions AND t.task_group = 'functional'
+                         AND coalesce(s.work_type_id, p.work_type_id) = ANY(%s)
+                   ) AS automatic_tasks
+            FROM task_slots s
+            JOIN tasks t ON t.project_id = s.project_id AND t.id = s.task_id
+            LEFT JOIN project_slots p ON p.project_id = s.project_id AND p.slot_id = s.slot_id
+            WHERE s.project_id = %s
+            GROUP BY 1, 2 ORDER BY 1, 2
+        """, ([key for key, work in catalog.work_types.items() if work.mode != "manual"], project_id)).fetchall(),
     )
 
 
@@ -140,10 +155,10 @@ def create_project(db: Connection, name: str) -> UUID:
     db.execute("""
         INSERT INTO project_settings
             (project_id, reserve_version_id, margin_1, margin_2, vat_project_labor,
-             vat_expenses, vat_version, working_weekdays)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+             vat_expenses, vat_version, working_weekdays, disabled_auto_work_types)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
     """, (project_id, settings.reserve_version_id, *settings.margins, settings.vat_project_labor, settings.vat_expenses,
-          settings.vat_version, list(settings.working_weekdays)))
+          settings.vat_version, list(settings.working_weekdays), sorted(settings.disabled_auto_work_types)))
     with db.cursor() as cursor:
         cursor.executemany("""
             INSERT INTO project_rates (project_id, profile_id, grade, amount, currency, unit)
@@ -317,27 +332,58 @@ def require_version(db: Connection, project_id: UUID, version_id: UUID | None) -
         raise NotFound("version")
 
 
+def set_automatic_profiles(db: Connection, project_id: UUID, profiles_by_work: dict[str, set[str]]) -> None:
+    profiles = set().union(*profiles_by_work.values())
+    if profiles and db.execute("""
+        SELECT count(*) AS total FROM project_rates WHERE project_id = %s AND profile_id = ANY(%s)
+    """, (project_id, sorted(profiles))).fetchone()["total"] != len(profiles):
+        raise UnknownSetting("profile")
+    for work_id, profiles in profiles_by_work.items():
+        existing = db.execute("""
+            SELECT slot_id, profile_id, position FROM project_slots
+            WHERE project_id = %s AND work_type_id = %s ORDER BY position
+        """, (project_id, work_id)).fetchall()
+        by_profile: dict[str, str] = {}
+        for slot in existing:
+            by_profile.setdefault(slot["profile_id"], slot["slot_id"])
+        enabled = [by_profile[profile] for profile in profiles if profile in by_profile]
+        db.execute("""
+            UPDATE project_slots SET enabled = slot_id = ANY(%s)
+            WHERE project_id = %s AND work_type_id = %s
+        """, (enabled, project_id, work_id))
+        next_position = existing[-1]["position"] + 1 if existing else 0
+        with db.cursor() as cursor:
+            cursor.executemany("""
+                INSERT INTO project_slots (project_id, slot_id, work_type_id, profile_id, position, enabled)
+                VALUES (%s, %s, %s, %s, %s, TRUE)
+            """, [(project_id, f"auto:{uuid4()}", work_id, profile, position)
+                  for position, profile in enumerate(sorted(profiles - by_profile.keys()), next_position)])
+
+
 def edit_settings(db: Connection, project_id: UUID, changes: EditSettings) -> None:
     require_version(db, project_id, changes.reserve_version_id)
+    changed_work_types = (changes.disabled_auto_work_types or set()) | set(changes.automatic_profiles or {})
+    if changed_work_types:
+        row = db.execute("SELECT model_version FROM projects WHERE id = %s", (project_id,)).fetchone()
+        catalog = catalog_for_version(row["model_version"])
+        automatic = {key for key, work in catalog.work_types.items() if work.mode != "manual"}
+        if not changed_work_types <= automatic:
+            raise UnknownSetting("automatic_work_type")
     db.execute("""
         UPDATE project_settings
         SET reserve_version_id = CASE WHEN %s THEN %s ELSE reserve_version_id END,
             margin_1 = coalesce(%s, margin_1), margin_2 = coalesce(%s, margin_2),
             vat_project_labor = coalesce(%s, vat_project_labor),
             vat_expenses = coalesce(%s, vat_expenses), vat_version = coalesce(%s, vat_version),
-            working_weekdays = coalesce(%s::smallint[], working_weekdays)
+            working_weekdays = coalesce(%s::smallint[], working_weekdays),
+            disabled_auto_work_types = coalesce(%s::text[], disabled_auto_work_types)
         WHERE project_id = %s
     """, ("reserve_version_id" in changes.model_fields_set, changes.reserve_version_id,
           *(changes.margins or (None, None)), changes.vat_project_labor, changes.vat_expenses,
           changes.vat_version, sorted(changes.working_weekdays) if changes.working_weekdays is not None else None,
+          sorted(changes.disabled_auto_work_types) if changes.disabled_auto_work_types is not None else None,
           project_id))
 
-    for key, rate in (changes.rates or {}).items():
-        result = db.execute("""
-            UPDATE project_rates SET grade = %s, amount = %s WHERE project_id = %s AND profile_id = %s
-        """, (rate.grade, rate.amount, project_id, key))
-        if result.rowcount != 1:
-            raise UnknownSetting("rate")
     for key, slot in (changes.slots or {}).items():
         result = db.execute("""
             UPDATE project_slots SET profile_id = %s, enabled = %s WHERE project_id = %s AND slot_id = %s
@@ -345,6 +391,8 @@ def edit_settings(db: Connection, project_id: UUID, changes: EditSettings) -> No
         """, (slot.profile_id, slot.enabled, project_id, key, project_id, slot.profile_id))
         if result.rowcount != 1:
             raise UnknownSetting("slot_or_profile")
+    if changes.automatic_profiles:
+        set_automatic_profiles(db, project_id, changes.automatic_profiles)
     for key, value in (changes.coefficients or {}).items():
         result = db.execute("""
             UPDATE project_coefficients SET value = %s WHERE project_id = %s AND coefficient_id = %s
@@ -410,8 +458,9 @@ def duplicate_project(db: Connection, source: UUID, project: dict, name: str | N
                      (source,)).fetchone()
     db.execute("""
         INSERT INTO project_settings (project_id, reserve_version_id, margin_1, margin_2, vat_project_labor,
-                                      vat_expenses, vat_version, working_weekdays)
-        SELECT %s, %s, margin_1, margin_2, vat_project_labor, vat_expenses, vat_version, working_weekdays
+                                      vat_expenses, vat_version, working_weekdays, disabled_auto_work_types)
+        SELECT %s, %s, margin_1, margin_2, vat_project_labor, vat_expenses, vat_version, working_weekdays,
+               disabled_auto_work_types
         FROM project_settings WHERE project_id = %s
     """, (target, versions.get(row["reserve_version_id"]), source))
 
@@ -432,13 +481,14 @@ def duplicate_project(db: Connection, source: UUID, project: dict, name: str | N
     for row in db.execute("SELECT id, version_id FROM tasks WHERE project_id = %s", (source,)):
         task = uuid4()
         db.execute("""
-            INSERT INTO tasks (id, project_id, version_id, task_group, position, description, jira)
-            SELECT %s, %s, %s, task_group, position, description, jira
+            INSERT INTO tasks (id, project_id, version_id, task_group, position, description, jira, explicit_positions)
+            SELECT %s, %s, %s, task_group, position, description, jira, explicit_positions
             FROM tasks WHERE project_id = %s AND id = %s
         """, (task, target, versions.get(row["version_id"]), source, row["id"]))
         db.execute("""
-            INSERT INTO task_slots (project_id, task_id, slot_id, entered_days, manual_override)
-            SELECT %s, %s, slot_id, entered_days, manual_override
+            INSERT INTO task_slots (project_id, task_id, slot_id, entered_days, manual_override,
+                                    profile_id, work_type_id, auto_calculate)
+            SELECT %s, %s, slot_id, entered_days, manual_override, profile_id, work_type_id, auto_calculate
             FROM task_slots WHERE project_id = %s AND task_id = %s
         """, (target, task, source, row["id"]))
     for row in db.execute("SELECT id, version_id FROM team_plans WHERE project_id = %s", (source,)):

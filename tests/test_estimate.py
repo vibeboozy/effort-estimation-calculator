@@ -10,6 +10,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 from uuid import uuid4
 
+import psycopg
 from alembic import command
 from fastapi.testclient import TestClient
 
@@ -57,7 +58,166 @@ class EstimateTests(PostgreSQLTestCase):
         self.change("PATCH", "/settings", coefficients={key: values.get(key, "0")
                                                         for key in load_catalog().coefficients})
 
+    def enable_template_automatic(self):
+        catalog = load_catalog()
+        self.change("PATCH", "/settings", disabledAutoWorkTypes=[], slots={
+            slot.id: {"profileId": slot.profile, "enabled": slot.enabled}
+            for work in catalog.work_types.values() if work.mode != "manual" for slot in work.slots
+        })
+
+    def set_fixture_rate(self, profile, amount):
+        with psycopg.connect(self.schema_url) as db:
+            db.execute("UPDATE project_rates SET amount = %s WHERE project_id = %s AND profile_id = %s",
+                       (amount, self.project["id"], profile))
+
+    def test_task_profiles_survive_copy_and_determine_budget_and_reserve(self):
+        self.coefficients(risk=".2")
+        java = "Java (Kotlin, Jmix, Scala) - Senior"
+        dotnet, one_c = ".NET - Senior", "1C - Senior"
+        rates = {rate["profileId"]: Decimal(rate["amount"]) for rate in self.project["settings"]["rates"]}
+        custom = f"custom:backend:{one_c}"
+        self.add("Java", {"backend_slot_2": "1"})
+        self.change("POST", "/tasks", 201, description=".NET и 1С", slots={
+            "backend_slot_2": {"profileId": dotnet, "enteredDays": "2"},
+            custom: {"workTypeId": "backend", "profileId": one_c, "enteredDays": "3"},
+        })
+        result = self.estimate()
+        self.assertEqual(Decimal(result["totals"]["days"]), Decimal("7.2"))
+        self.assertEqual(Decimal(result["budget"]["articles"][0]["cost"]),
+                         (rates[java] + 2 * rates[dotnet] + 3 * rates[one_c]) * Decimal("9.6"))
+        task_id = next(row["taskId"] for row in result["rows"] if row["description"] == ".NET и 1С")
+        path = f"/tasks/{task_id}"
+        self.change("POST", path + "/duplicate", 201)
+        self.assertEqual(Decimal(self.estimate()["totals"]["days"]), Decimal("13.2"))
+        copy = self.request(
+            "POST", self.path + "/duplicate", 201, expectedRevision=self.revision,
+        )
+        copied = self.request("GET", f"/api/v1/projects/{copy['id']}/estimate", 200)
+        self.assertEqual(copied["budget"]["articles"], self.estimate()["budget"]["articles"])
+        self.change("PATCH", path, slots={custom: {
+            "workTypeId": "backend", "profileId": one_c, "enteredDays": "0",
+        }})
+        self.assertEqual(Decimal(self.estimate()["totals"]["days"]), Decimal("9.6"))
+        self.request("PATCH", self.path + path, 422, expectedRevision=self.revision,
+                     slots={"backend_slot_2": {"profileId": "Неизвестный", "enteredDays": "2"}})
+
+    def test_preliminary_uses_direct_days_without_auto_work_or_reserve(self):
+        row = self.add("Обследование", {"backend_slot_2": "5", "specification_slot_1": "2"}, group="preliminary")
+        self.assertEqual(Decimal(row["totals"]["days"]), 7)
+        result = self.estimate(includeExtrasInSchedule="false")
+        self.assertEqual(Decimal(result["totals"]["days"]), 7)
+        self.assertEqual(Decimal(result["scheduleTotals"]["days"]), 7)
+
+    def test_selected_profiles_control_auto_effort_and_missing_resources(self):
+        self.change("PATCH", "/settings", disabledAutoWorkTypes=[
+            key for key in self.project["settings"]["disabledAutoWorkTypes"] if key not in {"analysis", "unit_tests"}
+        ])
+        backend = "custom:backend:.NET - Lead"
+        analyst = "custom:analysis:System Analysis - Senior"
+        analyst2 = "custom:analysis:System Analysis - Middle"
+        coverage = "custom:unit_tests:Automated Testing - Senior"
+
+        def position(key, days="0", auto=False):
+            _, work, profile = key.split(":", 2)
+            return {"workTypeId": work, "profileId": profile, "enteredDays": days, "autoCalculate": auto}
+
+        self.change("POST", "/tasks", 201, description="Выбранные профили")
+        empty = self.estimate()
+        self.assertEqual(empty["schedule"]["missingResources"], [])
+        task = f"/tasks/{next(row['taskId'] for row in empty['rows'] if row['taskId'])}"
+        project = self.change("PATCH", task, slots={backend: position(backend, "10"), coverage: position(coverage)})
+        self.assertEqual({row["profileId"] for row in project["selectedPositions"]},
+                         {".NET - Lead", "Automated Testing - Senior"})
+        result = self.estimate()
+        self.assertEqual(result["schedule"]["missingResources"], [])
+        self.assertEqual(Decimal(result["totals"]["days"]), 12)
+
+        self.change("PATCH", task, slots={analyst: position(analyst, auto=True), analyst2: position(analyst2, auto=True)})
+        result = self.estimate()
+        self.assertEqual(result["schedule"]["missingResources"], ["analysis"])
+        row = next(row for row in result["rows"] if row["taskId"])
+        self.assertEqual([Decimal(slot["effectiveDays"]) for slot in row["slots"] if slot["workTypeId"] == "analysis"],
+                         [Decimal(2), Decimal(2)])
+        self.change("PATCH", task, deleteSlots=[analyst2], slots={coverage: position(coverage, auto=True)})
+        result = self.estimate()
+        self.assertEqual(set(result["schedule"]["missingResources"]), {"analysis", "unit_tests"})
+        row = next(row for row in result["rows"] if row["taskId"])
+        self.assertEqual(Decimal(row["totals"]["byWorkType"]["analysis"]), 4)
+        self.assertEqual(Decimal(row["totals"]["byWorkType"]["unit_tests"]), 2)
+        self.request("PATCH", self.path + task, 422, expectedRevision=self.revision, slots={
+            "backend_slot_1": {"profileId": ".NET - Lead", "enteredDays": "2"},
+        })
+        project = self.change("PATCH", task, deleteSlots=[analyst, coverage])
+        self.assertEqual([row["profileId"] for row in project["selectedPositions"]], [".NET - Lead"])
+        self.assertEqual(self.estimate()["schedule"]["missingResources"], [])
+
+    def test_project_automatic_work_uses_development_days_and_can_be_disabled(self):
+        self.coefficients(analysis=".4", unit_tests=".2")
+        self.assertIn("analysis", self.project["settings"]["disabledAutoWorkTypes"])
+        self.assertFalse(any(slot["enabled"] for slot in self.project["settings"]["slots"]
+                             if self.project["workTypes"][slot["workTypeId"]]["automatic"]))
+        backend = "custom:backend:.NET - Lead"
+        frontend_profile = next(slot["profileId"] for slot in self.project["settings"]["slots"]
+                                if slot["workTypeId"] == "frontend")
+        self.change("POST", "/tasks", 201, description="Авторасчёт по проекту", slots={
+            backend: {"workTypeId": "backend", "profileId": ".NET - Lead", "enteredDays": "10"},
+            f"custom:frontend:{frontend_profile}": {
+                "workTypeId": "frontend", "profileId": frontend_profile, "enteredDays": "5",
+            },
+        })
+        result = self.estimate()
+        row = next(item for item in result["rows"] if item["taskId"])
+        self.assertEqual(Decimal(row["totals"]["days"]), 15)
+        enabled = [key for key in self.project["settings"]["disabledAutoWorkTypes"] if key not in {"analysis", "unit_tests"}]
+        self.change("PATCH", "/settings", disabledAutoWorkTypes=enabled)
+        self.assertEqual(Decimal(self.estimate()["totals"]["days"]), 15)
+        self.change("PATCH", "/settings", automaticProfiles={
+            "analysis": [".NET - Senior", ".NET - Senior"],
+            "unit_tests": ["Automated Testing - Senior"],
+        })
+        result = self.estimate()
+        row = next(item for item in result["rows"] if item["taskId"])
+        analysts = [slot for slot in row["slots"] if slot["workTypeId"] == "analysis"]
+        self.assertEqual(len(analysts), 1)
+        self.assertTrue(analysts[0]["projectDefault"])
+        self.assertEqual(analysts[0]["profileId"], ".NET - Senior")
+        self.assertEqual(Decimal(analysts[0]["effectiveDays"]), 6)
+        self.assertEqual(Decimal(row["totals"]["byWorkType"]["unit_tests"]), 3)
+        self.assertEqual(set(result["schedule"]["missingResources"]), {"analysis", "unit_tests", "frontend"})
+
+        self.change("PATCH", "/settings", disabledAutoWorkTypes=[*enabled, "analysis"], automaticProfiles={"unit_tests": []})
+        self.assertEqual(self.estimate()["schedule"]["missingResources"], ["frontend"])
+        self.change("PATCH", "/settings", disabledAutoWorkTypes=enabled)
+        self.assertEqual(set(self.estimate()["schedule"]["missingResources"]), {"analysis", "frontend"})
+        self.change("PATCH", "/settings", disabledAutoWorkTypes=[*enabled, "analysis"])
+        task = f"/tasks/{row['taskId']}"
+        analyst = "custom:analysis:System Analysis - Senior"
+        self.change("PATCH", task, slots={analyst: {
+            "workTypeId": "analysis", "profileId": "System Analysis - Senior", "enteredDays": "3",
+        }})
+        row = self.request("GET", self.path + task, 200)
+        self.assertEqual(Decimal(row["totals"]["byWorkType"]["analysis"]), 3)
+        self.assertEqual(set(self.estimate()["schedule"]["missingResources"]), {"analysis", "frontend"})
+        copy = self.request("POST", self.path + "/duplicate", 201, expectedRevision=self.revision)
+        self.assertEqual(set(copy["settings"]["disabledAutoWorkTypes"]), {*enabled, "analysis"})
+        self.assertEqual([slot["profileId"] for slot in copy["settings"]["slots"]
+                          if slot["workTypeId"] == "analysis" and slot["enabled"]], [".NET - Senior"])
+        self.request("PATCH", self.path + "/settings", 422, expectedRevision=self.revision,
+                     disabledAutoWorkTypes=["backend"])
+        self.request("PATCH", self.path + "/settings", 422, expectedRevision=self.revision,
+                     automaticProfiles={"analysis": ["Неизвестный профиль"]})
+
+    def test_legacy_coverage_is_zero_if_every_position_is_disabled(self):
+        self.change("PATCH", "/settings", disabledAutoWorkTypes=[], slots={
+            slot["slotId"]: {"profileId": slot["profileId"], "enabled": False}
+            for slot in self.project["settings"]["slots"]
+        })
+        row = self.add("Backend без авторасчёта", {"backend_slot_1": "10"})
+        self.assertEqual(Decimal(row["totals"]["byWorkType"]["unit_tests"]), 0)
+        self.assertEqual(self.estimate()["schedule"]["missingResources"], [])
+
     def test_checklist_persists_without_changing_estimate(self):
+        self.coefficients()
         self.add("Разработка", {"backend_slot_2": "8"}, versionId=self.version)
         before = self.estimate()
         self.assertGreater(Decimal(before["schedule"]["duration"]), 0)
@@ -97,6 +257,7 @@ class EstimateTests(PostgreSQLTestCase):
         self.assertEqual(self.request("GET", self.path + "/checklist", 200), reopened)
 
     def test_spec_example_with_lead_manual_zero_and_auto(self):
+        self.enable_template_automatic()
         self.change("PATCH", "/settings", coefficients={
             key: str(item.value) for key, item in load_catalog("2026-27.v3.web.1").coefficients.items()
         })
@@ -138,6 +299,7 @@ class EstimateTests(PostgreSQLTestCase):
         self.assertEqual(self.estimate()["totals"], original["totals"])
 
     def test_reserve_and_independent_schedule_volume(self):
+        self.enable_template_automatic()
         self.coefficients(risk=".4")
         self.add("Основная", {"backend_slot_2": "10"}, versionId=self.version)
         self.add("Дополнительная", {"backend_slot_2": "5"}, group="extra", versionId=self.version)
@@ -167,7 +329,7 @@ class EstimateTests(PostgreSQLTestCase):
         self.coefficients()
         profile = next(slot["profileId"] for slot in self.project["settings"]["slots"]
                        if slot["slotId"] == "backend_slot_2")
-        self.change("PATCH", "/settings", rates={profile: {"grade": "Senior", "amount": "875"}})
+        self.set_fixture_rate(profile, Decimal(875))
         self.add("Разработка", {"backend_slot_2": "10"}, versionId=self.version)
         self.change("POST", "/expenses", 201, subject="Лицензии", owner="Закупки", quantity="2.5",
                     unitCost="2800", comment="Годовая лицензия")
@@ -193,7 +355,7 @@ class EstimateTests(PostgreSQLTestCase):
         version = self.estimate(scope="version_only", versionId=self.version)["budget"]
         self.assertEqual(version["expenses"], [])
         self.assertEqual(Decimal(version["totals"][0]["gross"]), 82600)
-        self.change("PATCH", "/settings", rates={profile: {"grade": "Senior", "amount": None}})
+        self.set_fixture_rate(profile, None)
         estimate = self.estimate()
         self.assertEqual(estimate["budget"]["missingRateProfiles"], [profile])
         self.assertEqual(estimate["budget"]["totals"], [None, None])
@@ -206,8 +368,8 @@ class EstimateTests(PostgreSQLTestCase):
         self.coefficients(warranty=".2", sla=".2")
         profile = next(slot["profileId"] for slot in self.project["settings"]["slots"]
                        if slot["slotId"] == "backend_slot_2")
-        self.change("PATCH", "/settings", rates={profile: {"grade": "Senior", "amount": "125"}},
-                    slots={"backend_slot_3": {"enabled": True, "profileId": profile}})
+        self.set_fixture_rate(profile, Decimal(125))
+        self.change("PATCH", "/settings", slots={"backend_slot_3": {"enabled": True, "profileId": profile}})
         self.add("Разработка", {"backend_slot_2": "70", "backend_slot_3": "30"}, versionId=self.version)
         self.change("PATCH", "/teams/project", warrantyYears=2, slaYears=0)
         self.change("PATCH", f"/teams/version_only?versionId={self.version}", warrantyYears=1, slaYears=3)
@@ -253,7 +415,7 @@ class EstimateTests(PostgreSQLTestCase):
         self.coefficients()
         project = self.change("POST", "/versions", 201, name="Версия №2")
         second = next(item["id"] for item in project["versions"] if item["id"] != self.version)
-        self.add("Общие", {"backend_slot_2": "2"}, group="preliminary")
+        self.add("Общие", {"backend_slot_2": "2"})
         self.add("Первая", {"backend_slot_2": "3"}, versionId=self.version)
         self.add("Вторая", {"backend_slot_2": "5"}, versionId=second)
         for params, total in [({}, 10), ({"scope": "version_with_shared", "versionId": self.version}, 5),

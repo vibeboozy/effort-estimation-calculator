@@ -22,13 +22,10 @@ export interface Delivery {
   archived: boolean;
 }
 
-export interface RateEdit {
+interface Rate {
+  profileId: string;
   grade: string;
   amount: string | null;
-}
-
-interface Rate extends RateEdit {
-  profileId: string;
   currency: 'RUB';
   unit: 'hour';
 }
@@ -59,12 +56,14 @@ interface Settings {
   vatVersion: string;
   workingWeekdays: number[];
   calendarExceptions: CalendarException[];
+  disabledAutoWorkTypes: string[];
 }
 
 export interface Project extends ProjectSummary {
   versions: Delivery[];
   settings: Settings;
-  workTypes: Record<string, { label: string; basis: string | null; coefficient: string | null }>;
+  workTypes: Record<string, { label: string; basis: string | null; coefficient: string | null; automatic: boolean }>;
+  selectedPositions: { workTypeId: string; profileId: string; tasks: number; automaticTasks: number }[];
   coefficientLabels: Record<string, string>;
   versionLabels: string[];
 }
@@ -81,6 +80,10 @@ interface RuleReference {
 export interface SlotEffort {
   slotId: string;
   workTypeId: string;
+  profileId: string;
+  custom: boolean;
+  autoCalculate: boolean;
+  projectDefault: boolean;
   rule: RuleReference;
   acceptanceRule: RuleReference;
   basis: string | null;
@@ -106,6 +109,7 @@ export interface EffortRow {
   position: number;
   description: string;
   jira: string | null;
+  explicitPositions: boolean;
   slots: SlotEffort[];
   totals: Totals;
 }
@@ -230,7 +234,8 @@ interface ErrorResponse {
 
 export class ApiError extends Error {
   constructor(public status: number, public response: ErrorResponse) {
-    super(status === 404 ? 'Запись не найдена.'
+    super(response.resource === 'duplicate_task_profile' ? 'Профиль уже есть в этом виде работ задачи.'
+      : status === 404 ? 'Запись не найдена.'
       : status === 422 ? 'Проверьте введённые данные.'
         : 'Не удалось выполнить запрос.');
   }

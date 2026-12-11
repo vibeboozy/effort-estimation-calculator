@@ -53,6 +53,26 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual({key: Decimal(value) for key, value in expected.items()},
                          {item.coefficient_id: item.value for item in settings.coefficients})
 
+    def test_template_team_and_review_defaults(self):
+        catalog = load_catalog()
+        # Длительность!D16:D31, Версия длительность!D20:D35 и D67:D82.
+        short_team = {"backend": Decimal(1), "manual_qa": Decimal(1)}
+        expected = {
+            "project": short_team,
+            "version_with_shared": short_team,
+            "version_only": {
+                "management": Decimal("2.5"), "specification": Decimal("3.5"), "analysis": Decimal(6),
+                "architecture": Decimal(2), "backend": Decimal(30), "manual_qa": Decimal(9),
+                "automated_qa": Decimal(3), "docs": Decimal(2), "devops": Decimal(".25"),
+            },
+        }
+        for scope, team in expected.items():
+            self.assertEqual({key: member.fte for key, member in catalog.scopes[scope].team.items() if member.fte}, team)
+        # Оценка!BA3:BB3.
+        self.assertEqual([slot.profile for slot in catalog.work_types["review"].slots[2:]], [
+            "Java (Kotlin, Jmix, Scala) - Senior", "Java (Kotlin, Jmix, Scala) - Middle",
+        ])
+
     def test_unknown_mode_is_rejected(self):
         with self.assertRaisesRegex(CatalogError, "/workTypes/fixes/mode.*unregistered"):
             self.load_modified(lambda model: model["workTypes"]["fixes"].update(mode="unknown"))
@@ -91,7 +111,7 @@ class CatalogTests(unittest.TestCase):
         modes = MODE_REGISTRY[MODEL_VERSION]
         inputs = ModeInputs(Decimal("2.5"), Decimal(10), Decimal("0.15"), False, 0)
         expected = {"manual": "2.5", "split_enabled": "0", "full_per_enabled": "0",
-                    "all_slots_divide_by_enabled": "1.5"}
+                    "all_slots_divide_by_enabled": "0"}
         self.assertEqual({key: Decimal(value) for key, value in expected.items()},
                          {key: mode(inputs) for key, mode in modes.items()})
 
@@ -115,7 +135,8 @@ class SnapshotTests(unittest.TestCase):
     def test_zero_override_and_input_bounds(self):
         slot = TaskSlotSnapshot(slot_id="backend_slot_1", entered_days=Decimal("0.125"), manual_override=Decimal(0))
         body = slot.model_dump(mode="json", by_alias=True)
-        self.assertEqual({"slotId": "backend_slot_1", "enteredDays": "0.125", "manualOverride": "0"}, body)
+        self.assertEqual({"slotId": "backend_slot_1", "enteredDays": "0.125", "manualOverride": "0",
+                          "profileId": None, "workTypeId": None, "autoCalculate": False}, body)
         self.assertIsNone(TaskSlotSnapshot(slot_id=slot.slot_id, entered_days=0).manual_override)
         with self.assertRaises(ValidationError):
             TaskSlotSnapshot(slot_id=slot.slot_id, entered_days="-0.01")

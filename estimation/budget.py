@@ -105,14 +105,20 @@ def calculate_budget(totals: EffortTotals, settings: SettingsSnapshot, plan: Tea
     hours = catalog.units.hours_per_day
     with localcontext(CALCULATION_CONTEXT):
         slots = []
-        for slot in settings.slots:
-            rate = rates.get(slot.profile_id)
+        days_by_profile = {
+            (slot.work_type_id, slot.slot_id, slot.profile_id): (
+                totals.by_slot.get(slot.slot_id, ZERO) if not totals.by_slot_profile else ZERO
+            )
+            for slot in settings.slots
+        }
+        days_by_profile.update({key: days for key, days in totals.by_slot_profile.items() if days})
+        for (work_id, slot_id, profile_id), days in days_by_profile.items():
+            rate = rates.get(profile_id)
             hourly_rate = rate.amount if rate is not None else None
             daily_rate = hourly_rate * hours if hourly_rate is not None else None
-            days = totals.by_slot.get(slot.slot_id, ZERO)
             slots.append(SlotCost(
-                slot_id=slot.slot_id, work_type_id=slot.work_type_id, profile_id=slot.profile_id,
-                grade=rate.grade if rate is not None else slot.profile_id,
+                slot_id=slot_id, work_type_id=work_id, profile_id=profile_id,
+                grade=rate.grade if rate is not None else profile_id,
                 hourly_rate=hourly_rate, daily_rate=daily_rate, labor=labor_cost(days, daily_rate),
                 warranty=labor_cost(days * warranty * plan.warranty_years, daily_rate),
                 sla=labor_cost(days * warranty * sla * plan.sla_years, daily_rate),

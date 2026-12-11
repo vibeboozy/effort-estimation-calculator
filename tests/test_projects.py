@@ -148,8 +148,8 @@ class ProjectTests(PostgreSQLTestCase):
         changed = self.client.patch(f"{PROJECTS}/{copy_id}/settings", json={
             "expectedRevision": 0, "rates": {rate["profileId"]: {"amount": "0", "grade": rate["grade"]}},
         })
-        self.assertEqual(changed.status_code, 200, changed.text)
-        self.assertEqual(changed.json()["settings"]["rates"][0]["amount"], "0")
+        self.assertEqual(changed.status_code, 422, changed.text)
+        self.assertEqual(self.client.get(f"{PROJECTS}/{copy_id}").json()["settings"]["rates"], copy["settings"]["rates"])
         self.assertEqual(self.client.get(path).json()["settings"]["rates"][0]["amount"], rate["amount"])
 
     def test_concurrent_commands_have_one_winner_and_one_conflict(self):

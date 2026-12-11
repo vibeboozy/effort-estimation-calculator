@@ -60,42 +60,89 @@ class MigrationTests(PostgreSQLTestCase):
         }
         self.migrate(command.upgrade, "head")
         self.assertEqual(self.tables(), expected)
+        with psycopg.connect(self.schema_url) as connection:
+            self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchall(),
+                             [("0003_project_estimation",)])
         self.migrate(command.downgrade, "base")
         self.assertEqual(self.tables(), {"alembic_version"})
         self.migrate(command.upgrade, "head")
         self.assertEqual(self.tables(), expected)
 
     def test_existing_rows_keep_decimal_values_and_nullable_references(self):
-        self.migrate(command.upgrade, "head")
+        self.migrate(command.upgrade, "0002_schedule")
         project, task = uuid4(), uuid4()
         fraction = Decimal("0.12345678901234567890123456789")
         with psycopg.connect(self.schema_url) as connection:
             connection.execute("INSERT INTO projects (id, name, model_version) VALUES (%s, 'A', %s)", (project, MODEL_VERSION))
             connection.execute("INSERT INTO project_rates VALUES (%s, 'Middle', 'Middle', 1.25, 'RUB', 'hour')", (project,))
+            connection.execute("INSERT INTO project_rates VALUES (%s, 'Lead', 'Lead', 2, 'RUB', 'hour')", (project,))
             connection.execute("""
                 INSERT INTO project_slots VALUES
                     (%s, 'slot_1', 'backend', 'Middle', 0, TRUE),
-                    (%s, 'slot_2', 'backend', 'Middle', 1, TRUE)
-            """, (project, project))
+                    (%s, 'slot_2', 'backend', 'Lead', 1, TRUE),
+                    (%s, 'slot_3', 'backend', 'Lead', 2, TRUE)
+            """, (project, project, project))
             connection.execute("""
                 INSERT INTO tasks (id, project_id, task_group, position, description)
                     VALUES (%s, %s, 'functional', 0, 'Shared task')
             """, (task, project))
             connection.execute("""
-                INSERT INTO task_slots VALUES (%s, %s, 'slot_1', %s, 0), (%s, %s, 'slot_2', 0, NULL)
-            """, (project, task, fraction, project, task))
+                INSERT INTO task_slots VALUES
+                    (%s, %s, 'slot_1', %s, 0), (%s, %s, 'slot_2', 1, NULL), (%s, %s, 'slot_3', 2, NULL)
+            """, (project, task, fraction, project, task, project, task))
+            old_project = uuid4()
+            connection.execute("""
+                INSERT INTO projects (id, name, model_version) VALUES (%s, 'Дубли Code Review', '2026-27.v3.web.2')
+            """, (old_project,))
+            connection.execute("""
+                INSERT INTO project_settings
+                    (project_id, margin_1, margin_2, vat_project_labor, vat_expenses, vat_version)
+                VALUES (%s, .3, .5, .22, .2, .2)
+            """, (old_project,))
+            with connection.cursor() as cursor:
+                cursor.executemany("INSERT INTO project_rates VALUES (%s, %s, %s, 1, 'RUB', 'hour')", [
+                    (old_project, f"Java (Kotlin, Jmix, Scala) - {grade}", grade)
+                    for grade in ("Lead", "Senior", "Middle")
+                ])
+            connection.execute("""
+                INSERT INTO project_slots VALUES
+                    (%s, 'review_slot_3', 'review', 'Java (Kotlin, Jmix, Scala) - Lead', 2, TRUE),
+                    (%s, 'review_slot_4', 'review', 'Java (Kotlin, Jmix, Scala) - Lead', 3, TRUE)
+            """, (old_project, old_project))
+            review_task = uuid4()
+            connection.execute("""
+                INSERT INTO tasks (id, project_id, task_group, position, description)
+                VALUES (%s, %s, 'functional', 0, 'Проверка кода')
+            """, (review_task, old_project))
+            connection.execute("""
+                INSERT INTO task_slots (project_id, task_id, slot_id, entered_days)
+                VALUES (%s, %s, 'review_slot_3', 1), (%s, %s, 'review_slot_4', 2)
+            """, (old_project, review_task, old_project, review_task))
 
         self.migrate(command.upgrade, "head")
         with psycopg.connect(self.schema_url) as connection:
+            reviewers = connection.execute("""
+                SELECT profile_id FROM project_slots WHERE project_id = %s
+                    AND slot_id IN ('review_slot_3', 'review_slot_4') ORDER BY slot_id
+            """, (old_project,)).fetchall()
+            self.assertEqual(reviewers, [
+                ("Java (Kotlin, Jmix, Scala) - Senior",), ("Java (Kotlin, Jmix, Scala) - Middle",),
+            ])
+            self.assertEqual(connection.execute(
+                "SELECT revision, model_version FROM projects WHERE id = %s", (old_project,),
+            ).fetchone(), (1, "2026-27.v3.web.2"))
+            self.assertEqual(connection.execute("""
+                SELECT disabled_auto_work_types FROM project_settings WHERE project_id = %s
+            """, (old_project,)).fetchone(), ([],))
+            self.assertEqual(connection.execute("""
+                SELECT profile_id, entered_days FROM task_slots WHERE task_id = %s ORDER BY slot_id
+            """, (review_task,)).fetchall(), [(profile, days) for (profile,), days in zip(reviewers, (1, 2))])
             rows = connection.execute("""
-                SELECT tasks.version_id, project_slots.profile_id, entered_days, manual_override
-                FROM task_slots
-                JOIN tasks ON tasks.id = task_slots.task_id
-                JOIN project_slots ON project_slots.project_id = task_slots.project_id
-                    AND project_slots.slot_id = task_slots.slot_id
-                ORDER BY task_slots.slot_id
-            """).fetchall()
-        self.assertEqual(rows, [(None, "Middle", fraction, Decimal(0)), (None, "Middle", Decimal(0), None)])
+                SELECT t.version_id, s.profile_id, s.entered_days, s.manual_override
+                FROM task_slots s JOIN tasks t ON t.id = s.task_id
+                WHERE t.id = %s AND t.explicit_positions AND NOT s.auto_calculate ORDER BY s.slot_id
+            """, (task,)).fetchall()
+        self.assertEqual(rows, [(None, "Middle", fraction, Decimal(0)), (None, "Lead", Decimal(3), None)])
 
     def test_constraints_and_rollback(self):
         self.migrate(command.upgrade, "head")

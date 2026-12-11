@@ -26,11 +26,14 @@ interface TaskDraft {
   slots?: Record<string, SlotDraft>;
 }
 
-function slotBody(slot: SlotEffort, draft: SlotDraft) {
-  const manual = draft.manualOverride === undefined ? slot.manualOverride : draft.manualOverride;
+function slotBody(slot: SlotEffort | undefined, draft: SlotDraft) {
+  const manual = draft.manualOverride === undefined ? slot?.manualOverride ?? null : draft.manualOverride;
   return {
-    enteredDays: decimal(draft.enteredDays ?? slot.enteredDays) || '0',
+    enteredDays: decimal(draft.enteredDays ?? slot?.enteredDays ?? '') || '0',
     manualOverride: manual === null ? null : decimal(manual),
+    profileId: draft.profileId,
+    workTypeId: draft.workTypeId,
+    autoCalculate: draft.autoCalculate,
   };
 }
 
@@ -46,6 +49,8 @@ function TaskRow({ row, project, draft, change, clear, disabled, filter, save, f
   const [error, setError] = useState<{ slot: string; field: 'entered' | 'manual' }>();
   const descriptionInput = useRef<HTMLInputElement>(null);
   const dirty = Object.keys(draft).length > 0;
+  const needsEstimate = !nonzero(row.totals.days) && !Object.values(draft.slots ?? {})
+    .some((slot) => !slot.deleted && (nonzero(slot.enteredDays ?? '') || nonzero(slot.manualOverride ?? '')));
   const name = row.description.trim() || 'Без названия';
   const changeSlot = (id: string, value: SlotDraft) =>
     change({ ...draft, slots: { ...draft.slots, [id]: { ...draft.slots?.[id], ...value } } });
@@ -56,7 +61,7 @@ function TaskRow({ row, project, draft, change, clear, disabled, filter, save, f
 
   useEffect(() => {
     if (error && expanded) {
-      const field = document.getElementById(form + '-' + error.field + '-' + error.slot);
+      const field = document.getElementById(form + '-' + error.field + '-' + encodeURIComponent(error.slot));
       const details = field?.closest('details');
       if (details) details.open = true;
       (field ?? document.getElementById(form + '-error'))?.focus();
@@ -69,20 +74,26 @@ function TaskRow({ row, project, draft, change, clear, disabled, filter, save, f
     setError(undefined);
     const { slots: changes, ...fields } = draft;
     const edits: Record<string, ReturnType<typeof slotBody>> = {};
-    for (const slot of row.slots) {
-      const current = changes?.[slot.slotId];
-      if (!current) continue;
+    const deleteSlots: string[] = [];
+    for (const [id, current] of Object.entries(changes ?? {})) {
+      const slot = row.slots.find((item) => item.slotId === id);
+      if (current.deleted) {
+        if (slot) deleteSlots.push(id);
+        continue;
+      }
       const invalid = (value: string | null | undefined) => value && !validDays.test(value.trim());
       const field = invalid(current.enteredDays) ? 'entered' : invalid(current.manualOverride) ? 'manual' : undefined;
       if (field) {
         setExpanded(true);
-        setDetailWork(slot.workTypeId);
-        setError({ slot: slot.slotId, field });
+        setDetailWork(current.workTypeId ?? slot?.workTypeId ?? '');
+        setError({ slot: id, field });
         return;
       }
-      edits[slot.slotId] = slotBody(slot, current);
+      edits[id] = slotBody(slot, current);
     }
-    if (dirty && await save(path, 'PATCH', { ...fields, ...(changes && { slots: edits }) })) clear();
+    if (dirty && await save(path, 'PATCH', {
+      ...fields, ...(changes && { slots: edits, deleteSlots }),
+    })) clear();
   }
 
   async function auto(slot: SlotEffort) {
@@ -90,9 +101,10 @@ function TaskRow({ row, project, draft, change, clear, disabled, filter, save, f
     change({ ...draft, slots: changes });
     if (await save(path, 'PATCH', { slots: { [slot.slotId]: slotBody(slot, { manualOverride: null }) } })) {
       const remaining = { ...draft.slots };
-      const entered = remaining[slot.slotId]?.enteredDays;
-      if (entered === undefined) delete remaining[slot.slotId];
-      else remaining[slot.slotId] = { enteredDays: entered };
+      const pending = { ...remaining[slot.slotId] };
+      delete pending.manualOverride;
+      if (Object.keys(pending).length) remaining[slot.slotId] = pending;
+      else delete remaining[slot.slotId];
       const { slots: _slots, ...fields } = draft;
       if (Object.keys(remaining).length) change({ ...fields, slots: remaining });
       else if (Object.keys(fields).length) change(fields);
@@ -100,62 +112,36 @@ function TaskRow({ row, project, draft, change, clear, disabled, filter, save, f
     }
   }
 
-  function compact(work: 'backend' | 'frontend') {
-    const positions = row.slots.filter((slot) => slot.workTypeId === work);
-    const filled = positions.filter((slot) => {
-      const input = draft.slots?.[slot.slotId];
-      const override = input?.manualOverride === undefined ? slot.manualOverride : input.manualOverride;
-      return nonzero(input?.enteredDays ?? slot.enteredDays) || override !== null;
-    });
-    const selected = filled[0] ?? positions.find((slot) => slot.enabled) ?? positions[0];
-    if (filled.length > 1 || (selected.manualOverride !== null && draft.slots?.[selected.slotId]?.manualOverride !== null)) {
-      return <button type="button" onClick={() => {
-        setExpanded(true);
-        setDetailWork(work);
-        setError(undefined);
-        const details = document.getElementById(form + '-' + work) as HTMLDetailsElement | null;
-        if (details) {
-          details.open = true;
-          details.querySelector('summary')?.focus();
-        }
-      }}
-        aria-label={'Изменить разбивку ' + work + ' · ' + name}>
-        {formatDays(row.totals.byWorkType[work] ?? '0')} · Разбивка
-      </button>;
-    }
-    const profile = project.settings.slots.find((slot) => slot.slotId === selected.slotId)?.profileId;
-    return <label className="compact-effort">
-      <input aria-label={(work === 'backend' ? 'Backend' : 'Frontend') + ' · ' + name} form={form}
-        inputMode="decimal" pattern={daysPattern} title={profile}
-        disabled={disabled} value={draft.slots?.[selected.slotId]?.enteredDays ?? selected.enteredDays}
-        onChange={(event) => changeSlot(selected.slotId, { enteredDays: event.target.value })} />
-      <span className="subtle" title={profile}>{profile}</span>
-    </label>;
-  }
-
   return <>
     <tr>
       <td className="task-description">
         <form id={form} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }} />
-        <input aria-label={'Описание задачи · ' + name} ref={descriptionInput} form={form} maxLength={4000}
-          placeholder="Опишите задачу" value={draft.description ?? row.description} disabled={disabled}
-          onChange={(event) => change({ ...draft, description: event.target.value })} />
-        {(dirty || row.jira) && <span className="subtle">{[row.jira, dirty && 'Черновик'].filter(Boolean).join(' · ')}</span>}
+        <div className="task-title">
+          <input aria-label={'Описание задачи · ' + name} ref={descriptionInput} form={form} maxLength={4000}
+            placeholder="Опишите задачу" value={draft.description ?? row.description} disabled={disabled}
+            onChange={(event) => change({ ...draft, description: event.target.value })} />
+          {dirty && <span className="task-draft">Черновик</span>}
+        </div>
+        {row.jira && <span className="subtle">{row.jira}</span>}
       </td>
       <td><select aria-label={'Поставка · ' + name} disabled={disabled}
         value={(draft.versionId === undefined ? row.versionId : draft.versionId) ?? ''}
         onChange={(event) => change({ ...draft, versionId: event.target.value || null })}>
         <DeliveryOptions project={project} />
       </select></td>
-      <td>{compact('backend')}</td>
-      <td>{compact('frontend')}</td>
+      <td className="effort-value">{formatDays(row.totals.byWorkType.backend ?? '0')}</td>
+      <td className="effort-value">{formatDays(row.totals.byWorkType.frontend ?? '0')}</td>
       <td className="effort-number">{formatDays(row.totals.days)}</td>
       <td className="task-actions">
-        <button form={form} className={dirty ? 'primary' : undefined} disabled={disabled || !dirty}>Сохранить</button>
-        <button type="button" aria-expanded={expanded} aria-controls={form + '-details'}
-          onClick={() => { setExpanded(!expanded); setDetailWork(''); setError(undefined); }}>
-          {expanded ? 'Свернуть' : 'Детали'}
-        </button>
+        <div>
+          <button form={form} className={dirty ? 'primary' : undefined} disabled={disabled || !dirty}>Сохранить</button>
+          <button type="button" aria-expanded={expanded} aria-controls={form + '-details'}
+            onClick={() => { setExpanded(!expanded); setDetailWork(''); setError(undefined); }}>
+            {expanded ? 'Свернуть' : 'Детали'}
+          </button>
+          {needsEstimate && !expanded && <span className="effort-hint" tabIndex={0} role="img"
+            aria-label="Укажите трудозатраты в «Деталях»." data-tooltip="Укажите трудозатраты в «Деталях».">i</span>}
+        </div>
       </td>
     </tr>
     {expanded && <tr><td colSpan={6} id={form + '-details'} className="task-details">
@@ -184,7 +170,8 @@ function TaskRow({ row, project, draft, change, clear, disabled, filter, save, f
         Введите неотрицательное число для позиции {error.slot}.
       </p>}
       <TaskEffortDetails row={row} project={project} filter={filter} openWork={detailWork}
-        form={form} disabled={disabled} drafts={draft.slots} onChange={changeSlot} onAuto={(slot) => void auto(slot)} />
+        form={form} disabled={disabled} group={draft.group ?? row.group} drafts={draft.slots}
+        onChange={changeSlot} onAuto={(slot) => void auto(slot)} />
     </td></tr>}
   </>;
 }
@@ -254,7 +241,7 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
     setFilter('');
     setManualOnly(false);
     setFocusTask(undefined);
-    const saved = await save('/tasks', 'POST', { group, description,
+    const saved = await save('/tasks', 'POST', { group, description, explicitPositions: true,
       versionId: scope === 'project' ? null : versionId || null });
     if (!saved) {
       waitingForTask.current = null;
@@ -286,6 +273,13 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
       (nonzero(slot.effectiveDays) || nonzero(slot.enteredDays) || slot.manualOverride !== null));
   }) ?? [];
   const editDisabled = disabled || loading || !estimate || estimate.revision < project.revision;
+  const developmentTasks = estimate?.rows.filter((row) => row.group === 'functional' &&
+    (nonzero(row.totals.byWorkType.backend ?? '0') || nonzero(row.totals.byWorkType.frontend ?? '0'))) ?? [];
+  const enabledAutomatic = Object.entries(project.workTypes)
+    .filter(([id, work]) => work.automatic && !project.settings.disabledAutoWorkTypes.includes(id));
+  const missingProfiles = enabledAutomatic.filter(([id]) =>
+    !project.settings.slots.some((slot) => slot.workTypeId === id && slot.enabled) &&
+    developmentTasks.some((row) => !row.slots.some((slot) => slot.workTypeId === id)));
 
   return <section className="panel estimate-panel">
     <h2>Оценка</h2>
@@ -337,6 +331,12 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
           <Fragment key={id}><dt>{work.label}</dt><dd>{formatDays(estimate.totals.byWorkType[id] ?? '0')} чел.-дн.</dd></Fragment>)}</dl>
       </details>
     </div>}
+    {developmentTasks.length > 0 && (!enabledAutomatic.length || missingProfiles.length > 0) &&
+      <p className="estimate-notice" role="status">
+        {!enabledAutomatic.length ? 'Чтобы рассчитать смежные работы, включите нужные виды работ и выберите профили.'
+          : 'Выберите профили для авторасчёта: ' + missingProfiles.map(([, work]) => work.label).join(', ') + '.'}
+        {' '}<a href={projectUrl(project.id, 'settings') + areaSearch() + '#automatic-positions'}>Позиции исполнителей</a>
+      </p>}
     {scope === 'project' && estimate && !estimate.rows.some((row) => row.taskId) &&
       <p className="meta">В оценке пока нет задач.</p>}
     <div className="table-scroll"><table className="estimate-table">
@@ -348,6 +348,10 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
             <div className="section-heading">{label}
               {group !== 'reserve' && <button type="button" disabled={editDisabled} onClick={() => void add(group)}>Добавить задачу</button>}
             </div>
+            {group === 'extra' && <p className="meta">Работы, которые не зависят от объёма функциональных задач.</p>}
+            {group === 'preliminary' && <p className="meta">
+              Работы до начала разработки. Складываются введённые дни без автоначислений и резерва.
+            </p>}
           </th></tr>
           {group === 'extra' && workDraft !== undefined && <tr><td colSpan={6}>
             <form className="inline-form" onSubmit={async (event) => {

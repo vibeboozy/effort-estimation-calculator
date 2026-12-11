@@ -13,13 +13,13 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, PositiveInt, StrictBool, ValidationError, model_validator
 from pydantic.alias_generators import to_camel
 
-from .modes import MODEL_VERSION, MODE_REGISTRY, PREVIOUS_MODEL_VERSION
+from .modes import MODEL_VERSION, MODE_REGISTRY
 from .types import Count, Fraction, Identifier, Margin, NonNegative, Scope
 
 _CATALOG_DIR = Path(__file__).resolve().parents[1] / "calculation-models"
 CATALOG_FILES = {
     version: _CATALOG_DIR / f"{version}.json"
-    for version in (PREVIOUS_MODEL_VERSION, MODEL_VERSION)
+    for version in MODE_REGISTRY
 }
 
 

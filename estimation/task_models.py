@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import StringConstraints, model_validator
+from pydantic import StrictBool, StringConstraints, model_validator
 
 from .project_models import DecimalString, Name, RevisionCommand
 from .snapshot import SnapshotRecord, TaskGroup
@@ -20,6 +20,9 @@ Description = Annotated[str, StringConstraints(max_length=4000, pattern=r"^[^\x0
 class SlotInput(SnapshotRecord):
     entered_days: Days
     manual_override: Days | None = None
+    profile_id: Name | None = None
+    work_type_id: Name | None = None
+    auto_calculate: StrictBool | None = None
 
 
 class CreateTask(RevisionCommand):
@@ -28,6 +31,7 @@ class CreateTask(RevisionCommand):
     description: Description = ""
     jira: Name | None = None
     slots: dict[Name, SlotInput] = {}
+    explicit_positions: StrictBool | None = None
 
 
 class EditTask(RevisionCommand):
@@ -36,6 +40,7 @@ class EditTask(RevisionCommand):
     description: Description | None = None
     jira: Name | None = None
     slots: dict[Name, SlotInput] | None = None
+    delete_slots: set[Name] | None = None
 
     @model_validator(mode="after")
     def require_changes(self) -> Self:

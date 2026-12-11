@@ -42,6 +42,14 @@ class WorkTypeOption(SnapshotRecord):
     label: str
     basis: str | None
     coefficient: str | None
+    automatic: bool
+
+
+class SelectedPosition(SnapshotRecord):
+    work_type_id: str
+    profile_id: str
+    tasks: Count
+    automatic_tasks: Count
 
 
 class ProjectDetail(ProjectSummary):
@@ -50,6 +58,7 @@ class ProjectDetail(ProjectSummary):
     work_types: dict[str, WorkTypeOption]
     coefficient_labels: dict[str, str]
     version_labels: tuple[str, ...]
+    selected_positions: tuple[SelectedPosition, ...]
 
 
 class CreateProject(SnapshotRecord):
@@ -84,11 +93,6 @@ class AddDelivery(RevisionCommand):
     name: Name
 
 
-class RateEdit(SnapshotRecord):
-    grade: Name
-    amount: Annotated[NonNegative, DecimalString] | None
-
-
 class SlotEdit(SnapshotRecord):
     profile_id: Name
     enabled: StrictBool
@@ -100,8 +104,9 @@ class EditSettings(EditableFields):
     vat_project_labor: Annotated[Fraction, DecimalString] | None = None
     vat_expenses: Annotated[Fraction, DecimalString] | None = None
     vat_version: Annotated[Fraction, DecimalString] | None = None
-    rates: dict[Name, RateEdit] | None = None
     slots: dict[Name, SlotEdit] | None = None
+    disabled_auto_work_types: set[Name] | None = None
+    automatic_profiles: dict[Name, set[Name]] | None = None
     coefficients: dict[Name, Annotated[NonNegative, DecimalString]] | None = None
     working_weekdays: Annotated[tuple[Weekday, ...], Field(max_length=7)] | None = None
     calendar_exceptions: tuple[CalendarExceptionSnapshot, ...] | None = None

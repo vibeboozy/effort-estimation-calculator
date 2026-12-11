@@ -99,7 +99,9 @@ class WorkingCalendar:
 
 def calculate_schedule(totals: EffortTotals, plan: TeamPlanSnapshot, settings: SettingsSnapshot,
                        catalog: Catalog, calculation_date: date) -> Schedule:
-    active = Counter(slot.work_type_id for slot in settings.slots if slot.enabled)
+    active = Counter(work for work, _ in {
+        (work_id, profile_id) for (work_id, _, profile_id), days in totals.by_slot_profile.items() if days
+    })
     calendar = WorkingCalendar.from_settings(settings)
     month = catalog.units.capacity_days_per_month
     directions = []

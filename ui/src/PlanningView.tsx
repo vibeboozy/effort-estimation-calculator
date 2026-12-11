@@ -72,6 +72,10 @@ function ScheduleEditor({ project, data, path, disabled, save }: {
   const dirty = startDate !== undefined || extras !== undefined || Object.keys(members).length > 0;
   const maxDuration = Math.max(0, ...schedule.directions.map((row) => Number(row.duration)));
   const label = (id: string) => project.workTypes[id].label;
+  const missing = new Set(schedule.missingResources);
+  const hasMissingAutomaticWork = data.rows.some((row) => row.taskId && row.slots.some((slot) =>
+    missing.has(slot.workTypeId) && slot.enabled && slot.basis !== null && slot.manualOverride === null &&
+    Number(slot.effectiveDays) > 0));
   return <>
     <div className="estimate-totals">
       <div><span>Срок плана</span><strong>{schedule.duration === null ? 'Укажите ресурс'
@@ -80,8 +84,13 @@ function ScheduleEditor({ project, data, path, disabled, save }: {
       <div><span>Команда</span><strong>{shown(schedule.totalFte)} FTE</strong></div>
       <div><span>FTE направлений с работой</span><strong>{shown(schedule.occupiedFte)} FTE</strong></div>
     </div>
-    {schedule.missingResources.length > 0 && <p className="error">Укажите ресурс для направлений
-      {' '}{schedule.missingResources.map(label).join(', ')}.</p>}
+    {schedule.missingResources.length > 0 && <div>
+      <p className="error">Укажите FTE и занятость для направлений {schedule.missingResources.map(label).join(', ')}.</p>
+      {hasMissingAutomaticWork && <p>Для ненужных автоначислений отключите направление в разделе
+        {' '}<a href={projectUrl(project.id, 'settings') + location.search + '#automatic-positions'}>
+          «Позиции исполнителей»
+        </a>.</p>}
+    </div>}
     <div className="field-grid">
       <FinishDates title="От даты расчёта" result={schedule.fromCalculationDate} />
       <FinishDates title="От выбранной даты" result={schedule.fromPlanStart} />
@@ -119,7 +128,7 @@ function ScheduleEditor({ project, data, path, disabled, save }: {
               setMembers({ ...members, [id]: { ...members[id], [field]: value } });
             const limiting = schedule.limitingWorkTypes.includes(id);
             return <tr key={id} className={limiting ? 'limiting-direction' : undefined}>
-              <th scope="row">{label(id)}<span className="subtle">Активных позиций · {row.activeSlots}</span></th>
+              <th scope="row">{label(id)}<span className="subtle">Профилей с трудозатратами · {row.activeSlots}</span></th>
               <td>{shown(row.workDays)}</td><td>{row.share === null ? '—' : shown(shiftDecimal(row.share, 2))}</td>
               <td><DecimalField label={label(id) + ' · FTE'} saved={row.fte} draft={members[id]?.fte}
                 change={(value) => change('fte', value)} /></td>
