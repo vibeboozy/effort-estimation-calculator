@@ -8,6 +8,12 @@ export const scopes: Record<Scope, string> = {
   project: 'Весь проект', version_with_shared: 'Версия с общими', version_only: 'Только версия',
 };
 
+export function areaSearch(search = location.search) {
+  const params = new URLSearchParams(search);
+  params.delete('work');
+  return params.size ? '?' + params : '';
+}
+
 export function readScope(): Scope {
   const query = new URLSearchParams(location.search);
   const value = query.get('scope');

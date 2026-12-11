@@ -129,7 +129,7 @@ export function SettingsEditor({ project, disabled, save }: {
           })}
         </div>
       </details>
-      <details className="panel" id="rate-settings" open={location.hash === '#rate-settings' || undefined}>
+      <details className="panel" id="rate-settings">
         <summary>Профили и ставки, ₽/ч</summary>
         <div className="field-grid">
           {settings.rates.map((rate) => {
@@ -168,7 +168,7 @@ export function SettingsEditor({ project, disabled, save }: {
           })}
         </div>
       </details>
-      <details className="panel" id="project-calendar" open={location.hash === '#project-calendar' || undefined}>
+      <details className="panel" id="project-calendar">
         <summary>Рабочий календарь</summary>
         <fieldset className="weekdays">
           <legend>Рабочие дни недели</legend>
@@ -201,7 +201,7 @@ export function SettingsEditor({ project, disabled, save }: {
         </div>
         {calendarError && <p role="alert" className="error">{calendarError}</p>}
       </details>
-      <details className="panel" id="commercial-settings" open={location.hash === '#commercial-settings' || undefined}>
+      <details className="panel" id="commercial-settings">
         <summary>Маржи и НДС</summary>
         <p>Введите долю единицы, например 0,25 для 25%.</p>
         <div className="field-grid">

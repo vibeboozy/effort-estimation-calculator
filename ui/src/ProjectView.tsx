@@ -1,18 +1,19 @@
 // MODULE: ui
 // PURPOSE: Предоставляет экранам проекта текущую поставку, ревизию и общий механизм сохранения.
-// DEPENDENCIES: api.ts, компоненты экранов проекта.
+// DEPENDENCIES: api.ts, navigation.ts, компоненты экранов проекта.
 // CRITICAL [SEC-04]: При HTTP 409 предложить перечитать проект, сохранив черновик в форме.
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, api, projectUrl, type Delivery, type Project } from './api';
 import { EstimateEditor } from './EstimateEditor';
 import { SettingsEditor } from './SettingsEditor';
 import { PlanningView } from './PlanningView';
 import { BudgetView } from './BudgetView';
 import { ChecklistView } from './ChecklistView';
+import { ProjectDestination, projectTabs, readProjectRoute } from './navigation';
+import { areaSearch } from './projectArea';
 
 export type Save = (path: string, method: 'PATCH' | 'POST' | 'DELETE', body: object, copy?: boolean) => Promise<boolean>;
-export type ProjectPage = 'estimate' | 'settings' | 'schedule' | 'forecast' | 'budget' | 'checklist';
 
 function NameForm({ label, saved, action, disabled, save, suggestions }: {
   label: string; saved?: string; action: string; disabled: boolean;
@@ -57,14 +58,14 @@ function DeliveryRow({ version, disabled, save }: { version: Delivery; disabled:
   </li>;
 }
 
-export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
+export const ProjectView = memo(function ProjectView({ id, navigate }: {
+  id: string; navigate: (href: string) => void;
+}) {
   const [project, setProject] = useState<Project>();
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<number>();
-  const [search, setSearch] = useState(location.search);
-  const versionId = new URLSearchParams(search).get('version') ?? '';
   const feedback = useRef<HTMLDivElement>(null);
   const saving = useRef(false);
 
@@ -94,7 +95,7 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
     try {
       const current = await api<Project>('/' + id + path, method, { ...body, expectedRevision: project.revision });
       if (copy) {
-        location.assign(projectUrl(current.id));
+        if (readProjectRoute(location.pathname)?.id === id) navigate(projectUrl(current.id));
       } else {
         setProject(current);
         setStatus('Изменения сохранены.');
@@ -128,11 +129,6 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
     }
   };
 
-  const selectedVersion = project.versions.find((version) => version.id === versionId);
-  const areaParams = new URLSearchParams(search);
-  areaParams.delete('work');
-  const suffix = areaParams.size ? '?' + areaParams : '';
-
   return <>
     <a className="back" href="/">← Проекты</a>
     <header className="page-heading">
@@ -147,22 +143,49 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
         </button>
       </div>
     </header>
+    <ProjectSections id={id} project={project} disabled={disabled} save={save}>
+      <div className="feedback" ref={feedback} tabIndex={-1}>
+        {conflict !== undefined && <div className="conflict">
+          <p role="alert">Проект изменён в другой вкладке. На сервере ревизия {conflict}. Введённые значения остаются в форме.</p>
+          <button className="primary" disabled={busy} onClick={reload}>Перечитать проект</button>
+        </div>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <p className="save-status" role="status">{status}</p>
+      </div>
+    </ProjectSections>
+  </>;
+});
+
+function ProjectSections({ id, project, disabled, save, children }: {
+  id: string; project: Project; disabled: boolean; save: Save; children: ReactNode;
+}) {
+  const { page, url } = useContext(ProjectDestination)!;
+  const [area, setArea] = useState<{ url: URL; search: string }>();
+  const search = area?.url === url ? area.search : url.search;
+
+  useLayoutEffect(() => {
+    if (!url.hash) return;
+    const target = document.getElementById(url.hash.slice(1));
+    if (target instanceof HTMLDetailsElement) {
+      target.open = true;
+      target.querySelector('summary')?.focus({ preventScroll: true });
+    }
+    target?.scrollIntoView();
+  }, [url]);
+
+  const versionId = new URLSearchParams(search).get('version');
+  const selectedVersion = project.versions.find((version) => version.id === versionId);
+  const suffix = areaSearch(search);
+  const updateArea = () => setArea({ url, search: location.search });
+
+  return <>
     <nav className="tabs" aria-label="Разделы проекта">
-      {([['estimate', 'Оценка'], ['settings', 'Параметры оценки'],
-        ['schedule', 'Команда и сроки'], ['forecast', 'Прогноз'], ['budget', 'Бюджет'],
-        ['checklist', 'Чек-лист']] as const).map(([key, label]) =>
+      {projectTabs.map(([key, label]) =>
         <a key={key} aria-current={page === key ? 'page' : undefined} href={projectUrl(id, key) + suffix}>{label}</a>)}
     </nav>
-    <div className="feedback" ref={feedback} tabIndex={-1}>
-      {conflict !== undefined && <div className="conflict">
-        <p role="alert">Проект изменён в другой вкладке. На сервере ревизия {conflict}. Введённые значения остаются в форме.</p>
-        <button className="primary" disabled={busy} onClick={reload}>Перечитать проект</button>
-      </div>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <p className="save-status" role="status">{status}</p>
-    </div>
-    {page === 'estimate' ? <EstimateEditor project={project} disabled={disabled} save={save}
-      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} /> : page === 'settings' ? <div className="stack">
+    {children}
+    <Fragment key={url.href}>{page === 'estimate' ? <EstimateEditor project={project} disabled={disabled} save={save}
+      versionId={selectedVersion?.id ?? ''} onAreaChange={updateArea} /> : page === 'settings' ? <div className="stack">
       <section className="panel">
         <h2>Проект</h2>
         <NameForm label="Название проекта" saved={project.name} action="Переименовать проект" disabled={disabled}
@@ -181,9 +204,10 @@ export function ProjectView({ id, page }: { id: string; page: ProjectPage }) {
       </section>
       <SettingsEditor project={project} disabled={disabled} save={(body) => save('/settings', 'PATCH', body)} />
     </div> : page === 'budget' ? <BudgetView project={project} disabled={disabled} save={save}
-      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} />
+      versionId={selectedVersion?.id ?? ''} onAreaChange={updateArea} />
     : page === 'checklist' ? <ChecklistView project={project} disabled={disabled} save={save} />
     : <PlanningView page={page} project={project} disabled={disabled} save={save}
-      versionId={selectedVersion?.id ?? ''} onAreaChange={() => setSearch(location.search)} />}
+      versionId={selectedVersion?.id ?? ''} onAreaChange={updateArea} />}
+    </Fragment>
   </>;
 }

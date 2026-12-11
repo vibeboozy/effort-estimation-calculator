@@ -7,7 +7,7 @@ import { api, formatDays, formatMoney, formatPercent, projectUrl, type Project, 
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function ProjectList() {
+export function ProjectList({ navigate }: { navigate: (href: string) => void }) {
   const [rows, setRows] = useState<ProjectSummary[]>([]);
   const [query, setQuery] = useState('');
   const [archive, setArchive] = useState(false);
@@ -51,7 +51,7 @@ export function ProjectList() {
       setCreating(true);
       try {
         const project = await api<Project>('', 'POST', { name });
-        location.assign(projectUrl(project.id));
+        if (location.pathname === '/') navigate(projectUrl(project.id));
       } catch {
         setCreateError('Не удалось создать проект.');
         setCreating(false);
@@ -84,8 +84,7 @@ export function ProjectList() {
               <thead><tr><th>Название</th><th>Статус</th><th>Изменён</th><th>Трудоёмкость, чел.-дн.</th><th>Цена с НДС</th></tr></thead>
               <tbody>{rows.map((row) => <tr key={row.id}>
                 <th scope="row">
-                  <a href={projectUrl(row.id)} target="_blank" rel="noopener">{row.name}</a>
-                  <span className="subtle">Откроется в новой вкладке</span>
+                  <a href={projectUrl(row.id)}>{row.name}</a>
                 </th>
                 <td>{row.archived ? 'В архиве' : 'Активный'}</td>
                 <td><time dateTime={row.updatedAt}>{dateFormat.format(new Date(row.updatedAt))}</time></td>

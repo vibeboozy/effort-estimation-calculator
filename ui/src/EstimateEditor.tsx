@@ -4,11 +4,11 @@
 // DO [CODE-05, CODE-06]: Вводить допработы вручную и применять их переключатель к объёму плана.
 // DO [CODE-09]: Поддерживать клавиатурный ввод, фокус при ошибке и подтверждение удаления заполненной задачи.
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, decimal, formatDays, projectUrl, type EffortRow, type Estimate, type Project, type Scope,
   type SlotEffort, type TaskGroup } from './api';
 import type { Save } from './ProjectView';
-import { DeliveryOptions, readScope, scopes, writeArea } from './projectArea';
+import { areaSearch, DeliveryOptions, readScope, scopes, writeArea } from './projectArea';
 import { daysPattern, TaskEffortDetails, type SlotDraft } from './TaskEffortDetails';
 
 const groups: Record<TaskGroup | 'reserve', string> = {
@@ -203,6 +203,7 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
   const [drafts, setDrafts] = useState<Record<string, TaskDraft>>({});
   const [reserveDraft, setReserveDraft] = useState<string>();
   const [workDraft, setWorkDraft] = useState(() => new URLSearchParams(location.search).get('work')?.slice(0, 4000));
+  const workField = useRef<HTMLInputElement>(null);
   const waitingForTask = useRef<{ group: TaskGroup; previous: Set<string | null> } | null>(null);
   const [focusTask, setFocusTask] = useState<string>();
   const key = scope + ':' + versionId;
@@ -233,6 +234,13 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [project.id, project.revision, scope, versionId, includeExtras, key, retry]);
+
+  useLayoutEffect(() => {
+    const field = workField.current;
+    if (!loading && field && document.activeElement === field) {
+      field.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  }, [loading]);
 
   function setArea(nextScope: Scope, nextVersion: string) {
     writeArea(nextScope, nextVersion);
@@ -321,7 +329,7 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
         <span>Срок плана</span>
         <strong>{estimate.schedule.duration === null ? 'Укажите ресурс'
           : formatDays(estimate.schedule.duration) + ' раб. дн.'}</strong>
-        <a href={projectUrl(project.id, 'schedule') + location.search}>Открыть команду и сроки</a>
+        <a href={projectUrl(project.id, 'schedule') + areaSearch()}>Открыть команду и сроки</a>
       </div>}
       <details className="direction-totals">
         <summary>Итоги области по видам работ</summary>
@@ -347,7 +355,7 @@ export function EstimateEditor({ project, disabled, save, versionId, onAreaChang
               if (workDraft.trim() && await add('extra', workDraft.trim())) clearWorkDraft();
             }}>
               <label>Описание дополнительной работы
-                <input autoFocus value={workDraft} required maxLength={4000}
+                <input ref={workField} autoFocus value={workDraft} required maxLength={4000}
                   onChange={(event) => setWorkDraft(event.target.value)} />
               </label>
               <button className="primary" disabled={editDisabled || !workDraft.trim()}>Добавить работу</button>
